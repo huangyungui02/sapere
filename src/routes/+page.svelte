@@ -1,5 +1,6 @@
 <script lang="ts">
   import { invoke } from "@tauri-apps/api/core";
+  import { Button } from "#lib/components/ui/button/index.js";
 
   let name = $state("");
   let greetMsg = $state("");
@@ -11,7 +12,7 @@
   }
 </script>
 
-<main class="container">
+<main class="welcome">
   <h1>Welcome to Tauri + Svelte</h1>
 
   <div class="row">
@@ -27,9 +28,9 @@
   </div>
   <p>Click on the Tauri, Vite, and SvelteKit logos to learn more.</p>
 
-  <form class="row" onsubmit={greet}>
+  <form class="row items-center" onsubmit={greet}>
     <input id="greet-input" placeholder="Enter a name..." bind:value={name} />
-    <button type="submit">Greet</button>
+    <Button type="submit">Greet</Button>
   </form>
   <p>{greetMsg}</p>
 </main>
@@ -43,7 +44,7 @@
   filter: drop-shadow(0 0 2em #ff3e00);
 }
 
-:root {
+.welcome {
   font-family: Inter, Avenir, Helvetica, Arial, sans-serif;
   font-size: 16px;
   line-height: 24px;
@@ -57,9 +58,8 @@
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   -webkit-text-size-adjust: 100%;
-}
 
-.container {
+  min-height: 100vh;
   margin: 0;
   padding-top: 10vh;
   display: flex;
@@ -95,11 +95,17 @@ a:hover {
 }
 
 h1 {
+  margin-block: 0.67em;
+  font-size: 2em;
+  font-weight: bold;
   text-align: center;
 }
 
-input,
-button {
+p {
+  margin-block: 1em;
+}
+
+input {
   border-radius: 8px;
   border: 1px solid transparent;
   padding: 0.6em 1.2em;
@@ -112,29 +118,12 @@ button {
   box-shadow: 0 2px 2px rgba(0, 0, 0, 0.2);
 }
 
-button {
-  cursor: pointer;
-}
-
-button:hover {
-  border-color: #396cd8;
-}
-button:active {
-  border-color: #396cd8;
-  background-color: #e8e8e8;
-}
-
-input,
-button {
-  outline: none;
-}
-
 #greet-input {
   margin-right: 5px;
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
+  .welcome {
     color: #f6f6f6;
     background-color: #2f2f2f;
   }
@@ -143,14 +132,9 @@ button {
     color: #24c8db;
   }
 
-  input,
-  button {
+  input {
     color: #ffffff;
     background-color: #0f0f0f98;
   }
-  button:active {
-    background-color: #0f0f0f69;
-  }
 }
-
 </style>
