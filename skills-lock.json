@@ -7,6 +7,34 @@
       "source": "huntabyte/shadcn-svelte",
       "sourceType": "github"
     },
+    "surrealdb-docs": {
+      "commit": "c8dc9ab87750a57a39c18d28d09e7fb2a90bfff6",
+      "computedHash": "0ad1023604e6a53ba5c698644938e452ed33a88b5a32f7c08d2ef236873aec98",
+      "skillPath": "skills/surrealdb-docs/SKILL.md",
+      "source": "surrealdb/agent-skills",
+      "sourceType": "github"
+    },
+    "surrealdb-vector": {
+      "commit": "c8dc9ab87750a57a39c18d28d09e7fb2a90bfff6",
+      "computedHash": "3e6dc3bdffcfeb4184eae23356969356015a4845d92980814071d97b86597ef0",
+      "skillPath": "skills/surrealdb-vector/SKILL.md",
+      "source": "surrealdb/agent-skills",
+      "sourceType": "github"
+    },
+    "surrealkit": {
+      "commit": "c8dc9ab87750a57a39c18d28d09e7fb2a90bfff6",
+      "computedHash": "4b220df31876d64c937e57f4a85770fb61518538915fe93dd6df08a75b1aaac5",
+      "skillPath": "skills/surrealkit/SKILL.md",
+      "source": "surrealdb/agent-skills",
+      "sourceType": "github"
+    },
+    "surrealql": {
+      "commit": "c8dc9ab87750a57a39c18d28d09e7fb2a90bfff6",
+      "computedHash": "75e2cd53486acf9e9532a22bcebd494d5a5f4582e8dc946ee153cb7265ec79f7",
+      "skillPath": "skills/surrealql/SKILL.md",
+      "source": "surrealdb/agent-skills",
+      "sourceType": "github"
+    },
     "svelte-code-writer": {
       "commit": "5c3ad9bac30f332e3e539d0a36a2c7822c44def2",
       "computedHash": "8eccb2e23091d482aeaca1c95db6c5aa34d055ac2d0c9797efbbecbe5a8e4fd0",
@@ -21,11 +49,25 @@
       "source": "sveltejs/ai-tools",
       "sourceType": "github"
     },
+    "swiftide": {
+      "commit": "f3720a3cba1f3c28b0a7882ec535f25197d253f1",
+      "computedHash": "3dae9b140d199283d209a07d7fda6e5605d44be433a6da6814ffd392bf69d77e",
+      "skillPath": "skills/swiftide/SKILL.md",
+      "source": "bosun-ai/swiftide",
+      "sourceType": "github"
+    },
     "tauri": {
       "commit": "77b57c4913873a0f8cab7db45116038dc18a27f0",
       "computedHash": "2644087ad938580bfcd837b35ce15ed8007e3d8826f8b3dc2e70bbdbd608e8b9",
       "skillPath": "skills/tauri/SKILL.md",
       "source": "full-stack-skills/tauri-skills",
+      "sourceType": "github"
+    },
+    "xberg": {
+      "commit": "98136293112c1ddb6a378b4e2db7c2bc8eb294cc",
+      "computedHash": "d65f6c34983ad75fd30473bee4483b5e5049e77907f4e6fd4608cd93ea51d3d3",
+      "skillPath": "skills/xberg/SKILL.md",
+      "source": "xberg-io/xberg",
       "sourceType": "github"
     }
   },
