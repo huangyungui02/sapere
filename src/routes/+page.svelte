@@ -5,23 +5,27 @@
   import { Button } from "#lib/components/ui/button/index.js";
   import { renderMarkdown } from "#lib/markdown.js";
 
-  type ChapterAnalysis = { is_substantive: boolean; summary: string };
+  type ChapterAnalysis = { is_substantive: boolean; points: string[]; summary: string };
   type Chapter = { number: number; title: string; markdown: string; analysis: ChapterAnalysis | null };
   type Book = { book_id: string; title: string; authors: string[] };
   type Preview = Book & { directory: string; chapters: Chapter[] };
 
   let books = $state.raw<Book[]>([]);
   let preview = $state.raw<Preview | null>(null);
-  let selected = $state(0);
+  let selected = $state<number | null>(null);
   let showSource = $state(false);
-  let pending = $state("");
+  let pending = $state<string | null>(null);
   let confirmDelete = $state(false);
   let notice = $state("");
   let epubPicker: HTMLInputElement;
   let reader = $state<HTMLElement>();
 
-  const chapter = $derived(preview?.chapters[selected]);
+  const chapter = $derived(selected === null ? undefined : preview?.chapters[selected]);
   const analyzedCount = $derived(preview?.chapters.filter((item) => item.analysis).length ?? 0);
+  const pointGroups = $derived(preview?.chapters.flatMap((item, index) => {
+    const points = item.analysis?.points;
+    return points?.length ? [{ number: item.number, title: item.title, index, points }] : [];
+  }) ?? []);
   const renderedHtml = $derived(
     preview && chapter && !showSource
       ? renderMarkdown(chapter.markdown, preview.directory)
@@ -40,7 +44,7 @@
     const picker = event.currentTarget as HTMLInputElement;
     const file = picker.files?.[0];
     picker.value = "";
-    if (!file || pending) return;
+    if (!file || pending !== null) return;
     if (!/\.epub$/i.test(file.name) || file.size === 0 || file.size > 64 * 1024 * 1024) {
       notice = "请选择不超过 64 MB 的 EPUB 文件。";
       return;
@@ -59,11 +63,11 @@
 
   function showBook(book: Preview) {
     preview = book;
-    selectChapter(0);
+    selectChapter(book.chapters.some((item) => item.analysis?.points.length) ? null : 0);
     confirmDelete = false;
   }
 
-  function selectChapter(index: number) {
+  function selectChapter(index: number | null) {
     selected = index;
     reader?.scrollTo(0, 0);
   }
@@ -76,7 +80,7 @@
   }
 
   async function openBook(bookId: string) {
-    await run("正在读取章节…", async () => {
+    await run("", async () => {
       showBook(await invoke<Preview>("open_book", { bookId }));
     });
   }
@@ -91,13 +95,16 @@
   }
 
   async function analyzeChapters(book: Preview) {
-    if (pending) return;
-    let completed = analyzedCount;
-    let currentBook = book;
     await run("正在提炼章节…", async () => {
-      for (const item of book.chapters) {
-        if (item.analysis) continue;
-        pending = `正在分析章节（${completed + 1}/${book.chapters.length}）…`;
+      selectChapter(null);
+      const chapters = book.chapters.filter((item) => !item.analysis);
+      const failures: string[] = [];
+      let currentBook = book;
+      let completed = book.chapters.length - chapters.length;
+      const progress = () => `正在提炼章节（已完成 ${completed}/${book.chapters.length}）…`;
+      pending = progress();
+
+      await Promise.all(chapters.map(async (item) => {
         try {
           const analysis = await invoke<ChapterAnalysis>("analyze_chapter", {
             bookId: book.book_id,
@@ -111,15 +118,18 @@
           };
           preview = currentBook;
           completed += 1;
+          pending = progress();
         } catch (error) {
           const detail = error instanceof Error ? error.message : String(error);
-          throw new Error(`「${item.title}」提炼失败。 ${detail}`);
+          failures.push(`「${item.title}」提炼失败。${detail}`);
+          notice = failures.join("\n");
         }
-      }
+      }));
     });
   }
 
   async function run(message: string, action: () => Promise<void>) {
+    if (pending !== null) return;
     pending = message;
     notice = "";
     try {
@@ -127,10 +137,18 @@
     } catch (error) {
       notice = error instanceof Error ? error.message : String(error);
     } finally {
-      pending = "";
+      pending = null;
     }
   }
 </script>
+
+{#snippet pointList(points: string[], className: string)}
+  <ul class={["flex list-disc flex-col ps-5 wrap-anywhere marker:text-muted-foreground", className]}>
+    {#each points as point, index (`${index}:${point}`)}
+      <li>{point}</li>
+    {/each}
+  </ul>
+{/snippet}
 
 <svelte:head>
   <title>Sapere · EPUB 章节预览</title>
@@ -152,7 +170,7 @@
       disabled={!!pending}
       onchange={chooseEpub}
     />
-    <Button size="sm" disabled={!!pending} onclick={() => epubPicker.click()}>
+    <Button size="sm" disabled={!!pending} onclick={() => pending === null && epubPicker.click()}>
       <Plus data-icon="inline-start" aria-hidden="true" />
       导入 EPUB
     </Button>
@@ -164,7 +182,7 @@
         <p class="text-muted-foreground" role="status">{pending}</p>
       {/if}
       {#if notice}
-        <p class="wrap-anywhere text-destructive" role="alert">{notice}</p>
+        <p class="wrap-anywhere whitespace-pre-line text-destructive" role="alert">{notice}</p>
       {/if}
     </div>
   {/if}
@@ -208,7 +226,7 @@
       {/if}
     </aside>
 
-    {#if preview && chapter}
+    {#if preview}
       <aside class="hidden min-h-0 min-w-0 flex-col border-r bg-muted/35 lg:flex" aria-labelledby="contents-title">
         <div class="flex h-14 shrink-0 items-center justify-between px-4">
           <h2 id="contents-title" class="flex items-center gap-2 text-sm font-semibold">
@@ -219,12 +237,23 @@
         </div>
         <nav class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2.5 pb-3" aria-label="章节">
           <ul class="flex flex-col gap-1">
+            <li>
+              <Button
+                variant={selected === null ? "secondary" : "ghost"}
+                class="w-full justify-start"
+                aria-current={selected === null ? "true" : undefined}
+                onclick={() => selectChapter(null)}
+              >
+                <Sparkles data-icon="inline-start" aria-hidden="true" />
+                全书要点
+              </Button>
+            </li>
             {#each preview.chapters as item, index (item.number)}
               <li>
                 <Button
-                  variant={item.number === chapter.number ? "secondary" : "ghost"}
+                  variant={item.number === chapter?.number ? "secondary" : "ghost"}
                   class="h-auto w-full justify-start py-2 text-left whitespace-normal"
-                  aria-current={item.number === chapter.number ? "true" : undefined}
+                  aria-current={item.number === chapter?.number ? "true" : undefined}
                   title={item.title}
                   onclick={() => selectChapter(index)}
                 >
@@ -237,9 +266,9 @@
       </aside>
     {/if}
 
-    <div class={["flex min-h-0 min-w-0 flex-col overflow-hidden", !chapter && "lg:col-span-2"]}>
-      {#if books.length || chapter}
-        <div class={["flex shrink-0 gap-2.5 border-b bg-muted/35 px-4 py-2 sm:px-6 lg:hidden", !chapter && "md:hidden"]}>
+    <div class={["flex min-h-0 min-w-0 flex-col overflow-hidden", !preview && "lg:col-span-2"]}>
+      {#if books.length || preview}
+        <div class={["flex shrink-0 gap-2.5 border-b bg-muted/35 px-4 py-2 sm:px-6 lg:hidden", !preview && "md:hidden"]}>
           {#if books.length}
             <label class="flex min-w-0 flex-1 items-center gap-2 md:hidden">
               <span class="shrink-0 text-xs font-medium text-muted-foreground">书库</span>
@@ -256,14 +285,18 @@
               </select>
             </label>
           {/if}
-          {#if preview && chapter}
+          {#if preview}
             <label class="flex min-w-0 flex-1 items-center gap-2">
               <span class="shrink-0 text-xs font-medium text-muted-foreground">章节</span>
               <select
                 class="h-8 min-w-0 flex-1 truncate rounded-md border border-input bg-background px-2 text-sm focus-visible:outline-2 focus-visible:outline-ring"
-                value={selected}
-                onchange={(event) => selectChapter(Number(event.currentTarget.value))}
+                value={selected ?? ""}
+                onchange={(event) => {
+                  const value = event.currentTarget.value;
+                  selectChapter(value === "" ? null : Number(value));
+                }}
               >
+                <option value="">全书要点</option>
                 {#each preview.chapters as item, index (item.number)}
                   <option value={index}>{item.title}</option>
                 {/each}
@@ -273,7 +306,7 @@
         </div>
       {/if}
 
-      {#if preview && chapter}
+      {#if preview}
         <div class="shrink-0 border-b px-4 py-3 sm:px-6">
           <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5">
             <div class="min-w-0 grow basis-full sm:basis-40">
@@ -297,24 +330,26 @@
                   {analyzedCount ? "继续提炼" : "提炼章节"}
                 </Button>
               {/if}
-              <Button
-                variant="ghost"
-                size="sm"
-                onclick={() => {
-                  showSource = !showSource;
-                  reader?.scrollTo(0, 0);
-                }}
-              >
-                <CodeXml data-icon="inline-start" aria-hidden="true" />
-                {showSource ? "查看预览" : "查看 Markdown"}
-              </Button>
+              {#if chapter}
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onclick={() => {
+                    showSource = !showSource;
+                    reader?.scrollTo(0, 0);
+                  }}
+                >
+                  <CodeXml data-icon="inline-start" aria-hidden="true" />
+                  {showSource ? "查看预览" : "查看 Markdown"}
+                </Button>
+              {/if}
               <Button
                 variant="ghost"
                 size="icon-sm"
                 aria-label="删除书籍"
                 title="删除书籍"
                 disabled={!!pending || confirmDelete}
-                onclick={() => (confirmDelete = true)}
+                onclick={() => pending === null && (confirmDelete = true)}
               >
                 <Trash2 aria-hidden="true" />
               </Button>
@@ -346,27 +381,59 @@
         >
           <div class="mx-auto max-w-3xl px-5 pt-7 pb-12 sm:px-10 sm:pt-10">
             <h3 id="chapter-title" class="mb-6 wrap-anywhere text-2xl font-semibold tracking-tight sm:text-3xl">
-              {chapter.title}
+              {chapter?.title ?? "全书要点"}
             </h3>
-            {#if chapter.analysis?.is_substantive}
-              <aside class="mb-7 rounded-xl border bg-muted/40 px-4 py-4 sm:px-5" aria-label="核心内容">
-                <h4 class="mb-2 flex items-center gap-2 text-sm font-semibold">
-                  <Sparkles size={15} class="text-muted-foreground" aria-hidden="true" />
-                  核心内容
-                </h4>
-                <p class="text-sm leading-relaxed wrap-anywhere whitespace-pre-wrap">{chapter.analysis.summary}</p>
-              </aside>
-            {:else if chapter.analysis}
-              <p class="mb-6 text-sm text-muted-foreground">非正文</p>
-            {/if}
+            {#if chapter}
+              {#if chapter.analysis?.points.length}
+                <aside class="mb-7 rounded-xl border bg-muted/40 px-4 py-4 sm:px-5" aria-labelledby="chapter-points-title">
+                  <h4 id="chapter-points-title" class="mb-2 flex items-center gap-2 text-sm font-semibold">
+                    <Sparkles size={15} class="text-muted-foreground" aria-hidden="true" />
+                    核心要点
+                  </h4>
+                  {@render pointList(chapter.analysis.points, "gap-2 text-sm leading-relaxed")}
+                </aside>
+              {:else if chapter.analysis?.is_substantive === false}
+                <p class="mb-6 text-sm text-muted-foreground">非正文</p>
+              {/if}
+              {#if chapter.analysis?.summary}
+                <details class="mb-7 rounded-lg border px-4 py-3 text-sm">
+                  <summary class="cursor-pointer font-medium">章节摘要</summary>
+                  <p class="mt-3 leading-relaxed wrap-anywhere">{chapter.analysis.summary}</p>
+                </details>
+              {/if}
 
-            {#if showSource}
-              <pre class="rounded-lg border bg-muted/40 p-4 text-sm leading-relaxed wrap-anywhere whitespace-pre-wrap">{chapter.markdown}</pre>
+              {#if showSource}
+                <pre class="rounded-lg border bg-muted/40 p-4 text-sm leading-relaxed wrap-anywhere whitespace-pre-wrap">{chapter.markdown}</pre>
+              {:else}
+                <article class="typeset wrap-anywhere text-[0.9375rem] sm:text-base">
+                  <!-- eslint-disable-next-line svelte/no-at-html-tags -->
+                  {@html renderedHtml}
+                </article>
+              {/if}
             {:else}
-              <article class="typeset wrap-anywhere text-[0.9375rem] sm:text-base">
-                <!-- eslint-disable-next-line svelte/no-at-html-tags -->
-                {@html renderedHtml}
-              </article>
+              <div class="flex flex-col gap-6">
+                {#each pointGroups as group (group.number)}
+                  <section class="flex flex-col gap-3 border-b pb-5 last:border-b-0" aria-labelledby={`points-${group.number}`}>
+                    <h4 id={`points-${group.number}`}>
+                      <Button
+                        variant="link"
+                        class="h-auto max-w-full justify-start px-0 text-left wrap-anywhere whitespace-normal"
+                        onclick={() => {
+                          selectChapter(group.index);
+                          reader?.focus({ preventScroll: true });
+                        }}
+                      >
+                        <span class="text-base/6 font-semibold sm:text-lg/7">{group.title}</span>
+                      </Button>
+                    </h4>
+                    {@render pointList(group.points, "gap-3 text-base/7 sm:text-lg/8")}
+                  </section>
+                {:else}
+                  <p class="text-sm text-muted-foreground">
+                    {analyzedCount === preview.chapters.length ? "这本书没有提炼出要点。" : "已提炼的要点会显示在这里。"}
+                  </p>
+                {/each}
+              </div>
             {/if}
           </div>
         </section>

@@ -1,6 +1,8 @@
 use std::{
+    collections::HashMap,
     fs, io,
     path::{Path, PathBuf},
+    sync::{Arc, Weak},
 };
 
 use serde::Serialize;
@@ -21,7 +23,7 @@ pub struct Library {
     db: Surreal<Db>,
     books: PathBuf,
     access: Mutex<()>,
-    analysis: Mutex<()>,
+    chapter_locks: Mutex<HashMap<(String, u32), Weak<Mutex<()>>>>,
 }
 
 #[derive(Clone, Serialize, SurrealValue)]
@@ -71,7 +73,7 @@ impl Library {
             db,
             books: root.join("books"),
             access: Mutex::new(()),
-            analysis: Mutex::new(()),
+            chapter_locks: Mutex::new(HashMap::new()),
         })
     }
 
@@ -151,13 +153,23 @@ impl Library {
         number: u32,
     ) -> Result<ChapterAnalysis, String> {
         validate_id(book_id)?;
-        let _analysis = self.analysis.lock().await;
+        let chapter_lock = {
+            let mut locks = self.chapter_locks.lock().await;
+            locks.retain(|_, lock| lock.strong_count() > 0);
+            let entry = locks.entry((book_id.to_owned(), number)).or_default();
+            entry.upgrade().unwrap_or_else(|| {
+                let lock = Arc::new(Mutex::new(()));
+                *entry = Arc::downgrade(&lock);
+                lock
+            })
+        };
+        let _analysis = chapter_lock.lock().await;
         let chapter = {
             let _access = self.access.lock().await;
             let chapters: Vec<ChapterForAnalysis> = self
                 .db
                 .query(
-                    "SELECT id, title, markdown, analysis FROM chapter
+                    "SELECT id, title, markdown, extraction AS analysis FROM chapter
                      WHERE book_id = $book_id AND number = $number LIMIT 1;",
                 )
                 .bind(("book_id", book_id.to_owned()))
@@ -184,7 +196,7 @@ impl Library {
         // Writing to the selected record keeps a deletion or reimport from restoring old data.
         let updated: Vec<ChapterAnalysis> = self
             .db
-            .query("UPDATE $record SET analysis = $analysis RETURN VALUE analysis;")
+            .query("UPDATE $record SET extraction = $analysis RETURN VALUE extraction;")
             .bind(("record", record))
             .bind(("analysis", analysis))
             .await
@@ -228,7 +240,7 @@ impl Library {
 
     async fn preview(&self, book: Book) -> Result<BookPreview, String> {
         let chapters: Vec<Chapter> = self.db
-            .query("SELECT number, title, markdown, analysis FROM chapter WHERE book_id = $book_id ORDER BY number;")
+            .query("SELECT number, title, markdown, extraction AS analysis FROM chapter WHERE book_id = $book_id ORDER BY number;")
             .bind(("book_id", book.book_id.clone()))
             .await
             .and_then(|mut response| response.take(0))
@@ -309,15 +321,21 @@ mod tests {
                     .unwrap()
                     .take(0)
                     .unwrap();
-                for (id, is_substantive, summary) in [
-                    (ids[0].clone(), true, "这是第一章的摘要。"),
-                    (ids[1].clone(), false, ""),
+                for (id, is_substantive, points, summary) in [
+                    (
+                        ids[0].clone(),
+                        true,
+                        vec!["练完后马上核对结果。".into()],
+                        "本章讨论练习和反馈之间的关系。",
+                    ),
+                    (ids[1].clone(), false, vec![], ""),
                 ] {
                     library
                         .save_chapter_analysis(
                             id,
                             ChapterAnalysis {
                                 is_substantive,
+                                points,
                                 summary: summary.into(),
                             },
                         )
@@ -339,11 +357,17 @@ mod tests {
                 assert_eq!(reopened.chapters.len(), 2);
                 assert!(reopened.chapters[0].markdown.contains("assets/1.svg"));
                 assert!(reopened.directory.join("assets/1.svg").is_file());
-                let summary = library.analyze_chapter(&expected_id, 1).await.unwrap();
-                assert!(summary.is_substantive);
-                assert_eq!(summary.summary, "这是第一章的摘要。");
+                let analysis = library.analyze_chapter(&expected_id, 1).await.unwrap();
+                assert!(analysis.is_substantive);
+                assert_eq!(analysis.points, ["练完后马上核对结果。"]);
+                assert_eq!(analysis.summary, "本章讨论练习和反馈之间的关系。");
+                assert_eq!(
+                    reopened.chapters[0].analysis.as_ref().unwrap().summary,
+                    analysis.summary
+                );
                 let non_body = reopened.chapters[1].analysis.as_ref().unwrap();
                 assert!(!non_body.is_substantive);
+                assert!(non_body.points.is_empty());
                 assert!(non_body.summary.is_empty());
 
                 library.delete(&expected_id).await.unwrap();
@@ -351,7 +375,7 @@ mod tests {
                 assert!(!first.directory.exists());
                 assert!(
                     library
-                        .save_chapter_analysis(ids[0].clone(), summary)
+                        .save_chapter_analysis(ids[0].clone(), analysis)
                         .await
                         .is_err()
                 );
