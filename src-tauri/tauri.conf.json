@@ -12,13 +12,16 @@
   "app": {
     "windows": [
       {
-        "title": "sapere",
-        "width": 800,
-        "height": 600
+        "title": "Sapere",
+        "width": 1040,
+        "height": 720
       }
     ],
     "security": {
-      "csp": null
+      "csp": null,
+      "assetProtocol": {
+        "enable": true
+      }
     }
   },
   "bundle": {

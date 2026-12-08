@@ -1,6 +1,8 @@
 .DS_Store
 node_modules
 /.pnpm-store/
+/.local-fixtures/
+/.sapere-dev/
 /.agents/skills/
 /build
 /dist/

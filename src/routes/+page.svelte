@@ -1,140 +1,193 @@
 <script lang="ts">
-  import { invoke } from "@tauri-apps/api/core";
-  import { Button } from "#lib/components/ui/button/index.js";
+  import { invoke, isTauri } from "@tauri-apps/api/core";
+  import { onMount } from "svelte";
+  import { BookOpen, Upload } from "@lucide/svelte";
+  import { renderMarkdown } from "#lib/markdown.js";
 
-  let name = $state("");
-  let greetMsg = $state("");
+  type Chapter = { number: number; title: string; markdown: string };
+  type Book = { book_id: string; title: string; authors: string[] };
+  type Preview = Book & { directory: string; chapters: Chapter[] };
 
-  async function greet(event: Event) {
-    event.preventDefault();
-    // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-    greetMsg = await invoke("greet", { name });
+  let books = $state.raw<Book[]>([]);
+  let preview = $state.raw<Preview | null>(null);
+  let selected = $state(0);
+  let showSource = $state(false);
+  let pending = $state("");
+  let confirmDelete = $state(false);
+  let notice = $state("");
+
+  const chapter = $derived(preview?.chapters[selected]);
+  const renderedHtml = $derived(
+    preview && chapter && !showSource
+      ? renderMarkdown(chapter.markdown, preview.directory)
+      : "",
+  );
+
+  onMount(() => {
+    if (isTauri()) void run("正在打开书库…", refreshBooks);
+  });
+
+  async function refreshBooks() {
+    books = await invoke<Book[]>("list_books");
+  }
+
+  async function chooseEpub(event: Event) {
+    const picker = event.currentTarget as HTMLInputElement;
+    const file = picker.files?.[0];
+    picker.value = "";
+    if (!file || pending) return;
+    if (!/\.epub$/i.test(file.name) || file.size === 0 || file.size > 64 * 1024 * 1024) {
+      notice = "请选择不超过 64 MB 的 EPUB 文件。";
+      return;
+    }
+    if (!isTauri()) {
+      notice = "请在 Sapere 桌面应用中打开 EPUB。";
+      return;
+    }
+    await run("正在导入 EPUB…", async () => {
+      showBook(await invoke<Preview>("import_epub", await file.arrayBuffer(), {
+        headers: { "x-epub-filename": encodeURIComponent(file.name) },
+      }));
+      await refreshBooks();
+    });
+  }
+
+  function showBook(book: Preview) {
+    preview = book;
+    selected = 0;
+    confirmDelete = false;
+  }
+
+  async function openBook(bookId: string) {
+    await run("正在读取章节…", async () => {
+      showBook(await invoke<Preview>("open_book", { bookId }));
+    });
+  }
+
+  async function deleteBook(bookId: string) {
+    await run("正在删除书籍…", async () => {
+      await invoke("delete_book", { bookId });
+      preview = null;
+      confirmDelete = false;
+      await refreshBooks();
+    });
+  }
+
+  async function run(message: string, action: () => Promise<void>) {
+    pending = message;
+    notice = "";
+    try {
+      await action();
+    } catch (error) {
+      notice = error instanceof Error ? error.message : String(error);
+    } finally {
+      pending = "";
+    }
   }
 </script>
 
-<main class="welcome">
-  <h1>Welcome to Tauri + Svelte</h1>
+<svelte:head>
+  <title>Sapere · EPUB 章节预览</title>
+</svelte:head>
 
-  <div class="row">
-    <a href="https://vite.dev" target="_blank">
-      <img src="/vite.svg" class="logo vite" alt="Vite Logo" />
-    </a>
-    <a href="https://tauri.app" target="_blank">
-      <img src="/tauri.svg" class="logo tauri" alt="Tauri Logo" />
-    </a>
-    <a href="https://svelte.dev" target="_blank">
-      <img src="/svelte.svg" class="logo svelte-kit" alt="SvelteKit Logo" />
-    </a>
-  </div>
-  <p>Click on the Tauri, Vite, and SvelteKit logos to learn more.</p>
+<main class="mx-auto max-w-5xl px-6 py-10">
+  <header class="flex flex-wrap items-center justify-between gap-4 border-b pb-5">
+    <div class="flex items-center gap-3">
+      <BookOpen size={22} aria-hidden="true" />
+      <h1 class="text-xl font-semibold">EPUB 章节预览</h1>
+    </div>
+    <input
+      id="preview-epub"
+      type="file"
+      accept=".epub,application/epub+zip"
+      class="peer sr-only"
+      disabled={!!pending}
+      onchange={chooseEpub}
+    />
+    <label
+      for="preview-epub"
+      class="inline-flex cursor-pointer items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-disabled:cursor-wait peer-disabled:opacity-50"
+    >
+      <Upload size={16} aria-hidden="true" />
+      导入 EPUB
+    </label>
+  </header>
 
-  <form class="row items-center" onsubmit={greet}>
-    <input id="greet-input" placeholder="Enter a name..." bind:value={name} />
-    <Button type="submit">Greet</Button>
-  </form>
-  <p>{greetMsg}</p>
+  {#if pending}
+    <p class="pt-5 text-sm text-muted-foreground" role="status">{pending}</p>
+  {/if}
+  {#if notice}
+    <p class="pt-5 text-sm text-destructive" role="alert">{notice}</p>
+  {/if}
+
+  {#if books.length}
+    <nav class="mt-5 flex flex-wrap gap-2" aria-label="书库">
+      {#each books as book (book.book_id)}
+        <button
+          type="button"
+          class="rounded-md border px-3 py-1.5 text-sm hover:bg-muted aria-[current=true]:bg-muted aria-[current=true]:font-medium"
+          aria-current={preview?.book_id === book.book_id ? "true" : undefined}
+          disabled={!!pending}
+          onclick={() => openBook(book.book_id)}
+        >{book.title}</button>
+      {/each}
+    </nav>
+  {/if}
+
+  {#if preview && chapter}
+    <section class="pt-6" aria-label="书籍章节">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <h2 class="text-2xl font-semibold">{preview.title}</h2>
+        {#if confirmDelete}
+          <div class="flex items-center gap-2">
+            <button type="button" class="rounded-md border px-3 py-1.5 text-sm" disabled={!!pending}
+              onclick={() => (confirmDelete = false)}>取消</button>
+            <button type="button" class="rounded-md border px-3 py-1.5 text-sm text-destructive"
+              disabled={!!pending} onclick={() => preview && deleteBook(preview.book_id)}>确认删除</button>
+          </div>
+        {:else}
+          <button type="button" class="rounded-md border px-3 py-1.5 text-sm text-destructive"
+            disabled={!!pending} onclick={() => (confirmDelete = true)}>删除书籍</button>
+        {/if}
+      </div>
+      <p class="mt-1 text-sm text-muted-foreground">
+        {#if preview.authors.length}{preview.authors.join("、")} · {/if}{preview.chapters.length} 个章节
+      </p>
+
+      <div class="mt-6 grid min-w-0 gap-6 md:grid-cols-[14rem_minmax(0,1fr)]">
+        <nav class="flex max-h-[65vh] flex-col gap-1 overflow-y-auto" aria-label="章节">
+          {#each preview.chapters as item (item.number)}
+            <button
+              type="button"
+              class="block w-full rounded-md px-3 py-2 text-left text-sm hover:bg-muted aria-[current=true]:bg-muted aria-[current=true]:font-medium"
+              aria-current={item.number === chapter.number ? "true" : undefined}
+              onclick={() => (selected = item.number - 1)}
+            >{item.title}</button>
+          {/each}
+        </nav>
+        <section class="min-w-0 rounded-lg border p-5" aria-label={chapter.title}>
+          <div class="mb-3 flex items-center justify-between gap-3">
+            <h3 class="font-semibold">{showSource ? "Markdown 源码" : "章节预览"}</h3>
+            <button
+              type="button"
+              class="rounded-md border px-3 py-1.5 text-sm hover:bg-muted"
+              onclick={() => (showSource = !showSource)}
+            >{showSource ? "查看预览" : "查看 Markdown"}</button>
+          </div>
+          {#if showSource}
+            <pre class="max-h-[65vh] overflow-y-auto whitespace-pre-wrap [overflow-wrap:anywhere] text-sm leading-relaxed">{chapter.markdown}</pre>
+          {:else}
+            <article class="typeset max-h-[65vh] overflow-y-auto text-sm">
+              <!-- eslint-disable-next-line svelte/no-at-html-tags -->
+              {@html renderedHtml}
+            </article>
+          {/if}
+        </section>
+      </div>
+    </section>
+  {:else if !pending && !notice}
+    <p class="pt-8 text-muted-foreground">
+      {books.length ? "从书库选择一本书查看章节。" : "导入 EPUB，将章节和图片保存到本地书库。"}
+    </p>
+  {/if}
 </main>
-
-<style>
-.logo.vite:hover {
-  filter: drop-shadow(0 0 2em #747bff);
-}
-
-.logo.svelte-kit:hover {
-  filter: drop-shadow(0 0 2em #ff3e00);
-}
-
-.welcome {
-  font-family: Inter, Avenir, Helvetica, Arial, sans-serif;
-  font-size: 16px;
-  line-height: 24px;
-  font-weight: 400;
-
-  color: #0f0f0f;
-  background-color: #f6f6f6;
-
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  -webkit-text-size-adjust: 100%;
-
-  min-height: 100vh;
-  margin: 0;
-  padding-top: 10vh;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  text-align: center;
-}
-
-.logo {
-  height: 6em;
-  padding: 1.5em;
-  will-change: filter;
-  transition: 0.75s;
-}
-
-.logo.tauri:hover {
-  filter: drop-shadow(0 0 2em #24c8db);
-}
-
-.row {
-  display: flex;
-  justify-content: center;
-}
-
-a {
-  font-weight: 500;
-  color: #646cff;
-  text-decoration: inherit;
-}
-
-a:hover {
-  color: #535bf2;
-}
-
-h1 {
-  margin-block: 0.67em;
-  font-size: 2em;
-  font-weight: bold;
-  text-align: center;
-}
-
-p {
-  margin-block: 1em;
-}
-
-input {
-  border-radius: 8px;
-  border: 1px solid transparent;
-  padding: 0.6em 1.2em;
-  font-size: 1em;
-  font-weight: 500;
-  font-family: inherit;
-  color: #0f0f0f;
-  background-color: #ffffff;
-  transition: border-color 0.25s;
-  box-shadow: 0 2px 2px rgba(0, 0, 0, 0.2);
-}
-
-#greet-input {
-  margin-right: 5px;
-}
-
-@media (prefers-color-scheme: dark) {
-  .welcome {
-    color: #f6f6f6;
-    background-color: #2f2f2f;
-  }
-
-  a:hover {
-    color: #24c8db;
-  }
-
-  input {
-    color: #ffffff;
-    background-color: #0f0f0f98;
-  }
-}
-</style>

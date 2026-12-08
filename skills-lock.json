@@ -49,13 +49,6 @@
       "source": "sveltejs/ai-tools",
       "sourceType": "github"
     },
-    "swiftide": {
-      "commit": "f3720a3cba1f3c28b0a7882ec535f25197d253f1",
-      "computedHash": "3dae9b140d199283d209a07d7fda6e5605d44be433a6da6814ffd392bf69d77e",
-      "skillPath": "skills/swiftide/SKILL.md",
-      "source": "bosun-ai/swiftide",
-      "sourceType": "github"
-    },
     "tauri": {
       "commit": "77b57c4913873a0f8cab7db45116038dc18a27f0",
       "computedHash": "2644087ad938580bfcd837b35ce15ed8007e3d8826f8b3dc2e70bbdbd608e8b9",
