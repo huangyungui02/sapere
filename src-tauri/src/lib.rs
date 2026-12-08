@@ -1,3 +1,4 @@
+mod chapter_analysis;
 mod chapters;
 mod epub_toc;
 
@@ -26,6 +27,15 @@ async fn list_books(library: State<'_, Library>) -> Result<Vec<Book>, String> {
 #[tauri::command]
 async fn open_book(book_id: String, library: State<'_, Library>) -> Result<BookPreview, String> {
     library.get(&book_id).await
+}
+
+#[tauri::command]
+async fn analyze_chapter(
+    book_id: String,
+    number: u32,
+    library: State<'_, Library>,
+) -> Result<chapter_analysis::ChapterAnalysis, String> {
+    library.analyze_chapter(&book_id, number).await
 }
 
 #[tauri::command]
@@ -101,6 +111,7 @@ pub fn run() {
             import_epub,
             list_books,
             open_book,
+            analyze_chapter,
             delete_book
         ])
         .build(tauri::generate_context!())

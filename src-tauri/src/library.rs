@@ -12,12 +12,16 @@ use surrealdb::{
 };
 use tauri::async_runtime::Mutex;
 
-use crate::chapters::{self, Chapter};
+use crate::{
+    chapter_analysis::{self, ChapterAnalysis},
+    chapters::{self, Chapter},
+};
 
 pub struct Library {
     db: Surreal<Db>,
     books: PathBuf,
     access: Mutex<()>,
+    analysis: Mutex<()>,
 }
 
 #[derive(Clone, Serialize, SurrealValue)]
@@ -34,6 +38,15 @@ pub struct BookPreview {
     book: Book,
     directory: PathBuf,
     chapters: Vec<Chapter>,
+}
+
+#[derive(SurrealValue)]
+#[surreal(crate = "surrealdb::types")]
+struct ChapterForAnalysis {
+    id: RecordId,
+    title: String,
+    markdown: String,
+    analysis: Option<ChapterAnalysis>,
 }
 
 impl Library {
@@ -58,6 +71,7 @@ impl Library {
             db,
             books: root.join("books"),
             access: Mutex::new(()),
+            analysis: Mutex::new(()),
         })
     }
 
@@ -131,6 +145,57 @@ impl Library {
         self.preview(book).await
     }
 
+    pub async fn analyze_chapter(
+        &self,
+        book_id: &str,
+        number: u32,
+    ) -> Result<ChapterAnalysis, String> {
+        validate_id(book_id)?;
+        let _analysis = self.analysis.lock().await;
+        let chapter = {
+            let _access = self.access.lock().await;
+            let chapters: Vec<ChapterForAnalysis> = self
+                .db
+                .query(
+                    "SELECT id, title, markdown, analysis FROM chapter
+                     WHERE book_id = $book_id AND number = $number LIMIT 1;",
+                )
+                .bind(("book_id", book_id.to_owned()))
+                .bind(("number", number))
+                .await
+                .and_then(|mut response| response.take(0))
+                .map_err(database_error)?;
+            chapters.into_iter().next().ok_or("书库中没有这一章。")?
+        };
+        if let Some(analysis) = chapter.analysis {
+            return Ok(analysis);
+        }
+
+        let analysis = chapter_analysis::analyze(&chapter.title, &chapter.markdown).await?;
+        self.save_chapter_analysis(chapter.id, analysis).await
+    }
+
+    async fn save_chapter_analysis(
+        &self,
+        record: RecordId,
+        analysis: ChapterAnalysis,
+    ) -> Result<ChapterAnalysis, String> {
+        let _access = self.access.lock().await;
+        // Writing to the selected record keeps a deletion or reimport from restoring old data.
+        let updated: Vec<ChapterAnalysis> = self
+            .db
+            .query("UPDATE $record SET analysis = $analysis RETURN VALUE analysis;")
+            .bind(("record", record))
+            .bind(("analysis", analysis))
+            .await
+            .and_then(|mut response| response.take(0))
+            .map_err(database_error)?;
+        updated
+            .into_iter()
+            .next()
+            .ok_or_else(|| "该章节已从书库删除。".into())
+    }
+
     pub async fn delete(&self, book_id: &str) -> Result<(), String> {
         validate_id(book_id)?;
         let _access = self.access.lock().await;
@@ -163,7 +228,7 @@ impl Library {
 
     async fn preview(&self, book: Book) -> Result<BookPreview, String> {
         let chapters: Vec<Chapter> = self.db
-            .query("SELECT number, title, markdown FROM chapter WHERE book_id = $book_id ORDER BY number;")
+            .query("SELECT number, title, markdown, analysis FROM chapter WHERE book_id = $book_id ORDER BY number;")
             .bind(("book_id", book.book_id.clone()))
             .await
             .and_then(|mut response| response.take(0))
@@ -229,6 +294,36 @@ mod tests {
                 assert_eq!(first.book.book_id, duplicate.book.book_id);
                 assert_eq!(library.list().await.unwrap().len(), 1);
                 assert!(first.directory.join("assets/1.svg").is_file());
+                assert!(
+                    first
+                        .chapters
+                        .iter()
+                        .all(|chapter| chapter.analysis.is_none())
+                );
+
+                let ids: Vec<RecordId> = library
+                    .db
+                    .query("SELECT VALUE id FROM chapter WHERE book_id = $book_id ORDER BY number;")
+                    .bind(("book_id", expected_id.clone()))
+                    .await
+                    .unwrap()
+                    .take(0)
+                    .unwrap();
+                for (id, is_substantive, summary) in [
+                    (ids[0].clone(), true, "这是第一章的摘要。"),
+                    (ids[1].clone(), false, ""),
+                ] {
+                    library
+                        .save_chapter_analysis(
+                            id,
+                            ChapterAnalysis {
+                                is_substantive,
+                                summary: summary.into(),
+                            },
+                        )
+                        .await
+                        .unwrap();
+                }
 
                 let other = library
                     .import(toc_fixture(true), "other.epub".into())
@@ -244,10 +339,22 @@ mod tests {
                 assert_eq!(reopened.chapters.len(), 2);
                 assert!(reopened.chapters[0].markdown.contains("assets/1.svg"));
                 assert!(reopened.directory.join("assets/1.svg").is_file());
+                let summary = library.analyze_chapter(&expected_id, 1).await.unwrap();
+                assert!(summary.is_substantive);
+                assert_eq!(summary.summary, "这是第一章的摘要。");
+                let non_body = reopened.chapters[1].analysis.as_ref().unwrap();
+                assert!(!non_body.is_substantive);
+                assert!(non_body.summary.is_empty());
 
                 library.delete(&expected_id).await.unwrap();
                 assert!(library.get(&expected_id).await.is_err());
                 assert!(!first.directory.exists());
+                assert!(
+                    library
+                        .save_chapter_analysis(ids[0].clone(), summary)
+                        .await
+                        .is_err()
+                );
                 let remaining: Vec<String> = library
                     .db
                     .query("SELECT VALUE book_id FROM chapter;")

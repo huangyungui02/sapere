@@ -2,9 +2,11 @@
   import { invoke, isTauri } from "@tauri-apps/api/core";
   import { onMount } from "svelte";
   import { BookOpen, Upload } from "@lucide/svelte";
+  import { Button } from "#lib/components/ui/button/index.js";
   import { renderMarkdown } from "#lib/markdown.js";
 
-  type Chapter = { number: number; title: string; markdown: string };
+  type ChapterAnalysis = { is_substantive: boolean; summary: string };
+  type Chapter = { number: number; title: string; markdown: string; analysis: ChapterAnalysis | null };
   type Book = { book_id: string; title: string; authors: string[] };
   type Preview = Book & { directory: string; chapters: Chapter[] };
 
@@ -17,6 +19,7 @@
   let notice = $state("");
 
   const chapter = $derived(preview?.chapters[selected]);
+  const analyzedCount = $derived(preview?.chapters.filter((item) => item.analysis).length ?? 0);
   const renderedHtml = $derived(
     preview && chapter && !showSource
       ? renderMarkdown(chapter.markdown, preview.directory)
@@ -70,6 +73,35 @@
       preview = null;
       confirmDelete = false;
       await refreshBooks();
+    });
+  }
+
+  async function analyzeChapters(book: Preview) {
+    if (pending) return;
+    let completed = analyzedCount;
+    let currentBook = book;
+    await run("正在提炼章节…", async () => {
+      for (const item of book.chapters) {
+        if (item.analysis) continue;
+        pending = `正在分析章节（${completed + 1}/${book.chapters.length}）…`;
+        try {
+          const analysis = await invoke<ChapterAnalysis>("analyze_chapter", {
+            bookId: book.book_id,
+            number: item.number,
+          });
+          currentBook = {
+            ...currentBook,
+            chapters: currentBook.chapters.map((entry) =>
+              entry.number === item.number ? { ...entry, analysis } : entry,
+            ),
+          };
+          preview = currentBook;
+          completed += 1;
+        } catch (error) {
+          const detail = error instanceof Error ? error.message : String(error);
+          throw new Error(`「${item.title}」提炼失败。 ${detail}`);
+        }
+      }
     });
   }
 
@@ -153,6 +185,22 @@
       <p class="mt-1 text-sm text-muted-foreground">
         {#if preview.authors.length}{preview.authors.join("、")} · {/if}{preview.chapters.length} 个章节
       </p>
+      <div class="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2">
+        {#if analyzedCount < preview.chapters.length}
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={!!pending || confirmDelete}
+            aria-describedby="gemini-details"
+            onclick={() => preview && analyzeChapters(preview)}
+          >{analyzedCount ? "继续提炼" : "提炼章节"}</Button>
+          <p id="gemini-details" class="text-sm text-muted-foreground">
+            点击后，待提炼章节的文本会发送给 Gemini。
+          </p>
+        {:else}
+          <p class="text-sm text-muted-foreground">全部章节已分析</p>
+        {/if}
+      </div>
 
       <div class="mt-6 grid min-w-0 gap-6 md:grid-cols-[14rem_minmax(0,1fr)]">
         <nav class="flex max-h-[65vh] flex-col gap-1 overflow-y-auto" aria-label="章节">
@@ -166,6 +214,16 @@
           {/each}
         </nav>
         <section class="min-w-0 rounded-lg border p-5" aria-label={chapter.title}>
+          {#if chapter.analysis}
+            <div class="mb-5 border-b pb-4 text-sm">
+              {#if chapter.analysis.is_substantive}
+                <h3 class="mb-2 font-semibold">核心内容</h3>
+                <p class="whitespace-pre-wrap leading-relaxed wrap-anywhere">{chapter.analysis.summary}</p>
+              {:else}
+                <p class="text-muted-foreground">非正文</p>
+              {/if}
+            </div>
+          {/if}
           <div class="mb-3 flex items-center justify-between gap-3">
             <h3 class="font-semibold">{showSource ? "Markdown 源码" : "章节预览"}</h3>
             <button

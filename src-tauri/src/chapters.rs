@@ -8,7 +8,10 @@ use xberg::{
     extraction::html::{ConversionOptions, convert_html_to_markdown},
 };
 
-use crate::epub_toc::{self, ARCHIVE_URL, TocBook};
+use crate::{
+    chapter_analysis::ChapterAnalysis,
+    epub_toc::{self, ARCHIVE_URL, TocBook},
+};
 
 pub const MAX_EPUB_BYTES: usize = 64 * 1024 * 1024;
 const IMAGE_EXTENSIONS: &[&str] = &["jpg", "jpeg", "png", "gif", "webp", "svg", "bmp", "avif"];
@@ -25,6 +28,7 @@ pub struct Chapter {
     pub number: u32,
     pub title: String,
     pub markdown: String,
+    pub analysis: Option<ChapterAnalysis>,
 }
 
 pub fn extract(bytes: &[u8], filename: &str, directory: &Path) -> Result<ExtractedBook, String> {
@@ -69,6 +73,7 @@ pub fn extract(bytes: &[u8], filename: &str, directory: &Path) -> Result<Extract
             number: chapters.len() as u32 + 1,
             title: section.title,
             markdown,
+            analysis: None,
         });
     }
     if chapters.is_empty() {

@@ -20,6 +20,12 @@ pnpm tauri dev
 
 `pnpm tauri dev` 使用项目根目录的 `.sapere-dev/`，该目录已被 Git 忽略。正式版使用 Tauri 的应用本地数据目录，在 macOS 上是 `~/Library/Application Support/com.echoversa.sapere/`。两处目录内均使用 `surrealdb/` 存书籍和章节，使用 `books/<book_id>/assets/` 存图片。
 
+## 章节提炼
+
+在启动 Sapere 的终端设置 `GEMINI_API_KEY`，然后运行 `pnpm tauri dev`。导入 EPUB 后，打开书籍并点击「提炼章节」。Sapere 通过 Rig 把待处理章节的标题和 Markdown 文本逐章发给 Gemini 4 Hydrogen，思考档位为 Low。
+
+正文会显示 300 字以内的中文摘要，涵盖章节主题和核心观点。封面、前言、参考文献等会标记为「非正文」。每章完成后会立即保存到本地书库，遇到错误时可以继续提炼尚未处理的章节。
+
 ## 验证
 
 ```sh
