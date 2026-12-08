@@ -1,6 +1,6 @@
 # Sapere
 
-Sapere 是一个本地优先的个人知识库。当前开发阶段先验证 EPUB 的章节切分与 Markdown 输出。
+Sapere 是一个本地优先的个人知识库，支持 EPUB 章节切分、Markdown 预览和章节提炼。
 
 ## 启动
 
@@ -33,5 +33,3 @@ pnpm check
 pnpm build
 cargo test --locked --manifest-path src-tauri/Cargo.toml --lib
 ```
-
-实施与验收见 [plan.md](plan.md)。

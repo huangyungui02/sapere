@@ -1,6 +1,6 @@
 # Sapere
 
-Sapere 是本地优先的个人知识库。当前阶段优先验证 EPUB 按章切分和 Markdown 预览。
+Sapere 是本地优先的个人知识库。当前支持 EPUB 章节切分、Markdown 预览和章节提炼。
 
 ## 技术栈
 
@@ -9,16 +9,24 @@ Sapere 是本地优先的个人知识库。当前阶段优先验证 EPUB 按章�
 | 桌面与后端 | Tauri 2、Rust（2024 edition），代码在 `src-tauri/` |
 | 前端 | Svelte 5、SvelteKit、TypeScript、Tailwind CSS、shadcn-svelte，使用 pnpm |
 | EPUB 解析 | 从 EPUB 的导航目录和阅读顺序定位原始章节，Xberg 将章节内容转换为 Markdown |
-| Markdown | 前端使用 Marked + DOMPurify 渲染章节 Markdown 预览 |
+| Markdown | Marked 将 Markdown 转成 HTML，DOMPurify 清理 HTML，shadcn-svelte Typeset 负责正文排版 |
+| 章节提炼 | Rust 后端使用 Rig（`rig-core`），通过普通 Gemini API 调用 Gemini 4 Hydrogen（`gemini-4-hydrogen`），思考档位为 Low |
 | 本地书库 | SurrealDB（嵌入式 SurrealKV）存书籍与章节，图片存于书库目录 |
 
 ## 当前开发阶段
 
 - 首页按 EPUB 自带目录提取章节，由 Xberg 逐章转换成 Markdown。原始 EPUB 的 SHA-256 是书籍 ID，重复导入会打开已有记录。Markdown 以相对路径引用书内图片。删除书籍会清理书籍记录、章节和图片目录。
+- 点击「提炼章节」后，应用逐章发送待处理章节的标题和 Markdown 文本。正文生成 300 字以内的中文摘要，封面、前言、参考文献等标记为「非正文」。每章结果立即存入本地书库，继续提炼时复用已保存的结果。
+
+## UI 约定
+
+- 优先复用 shadcn-svelte 组件及其变体。页面布局、间距和响应式行为优先用 Tailwind CSS 工具类，颜色使用主题语义令牌。自定义 CSS 只用于工具类和组件难以覆盖的场景。
+- Markdown 正文沿用 [shadcn-svelte Typeset](https://www.shadcn-svelte.com/docs/typeset)。样式表位于 `src/routes/typeset.css`，由 `src/routes/layout.css` 导入，正文容器使用 `typeset` 类。
 
 ## 开发命令
 
 - `pnpm tauri dev` 启动桌面开发环境。
+- 使用章节提炼时，在启动应用前设置 `GEMINI_API_KEY`。EPUB 导入和 Markdown 预览可离线使用。
 - 开发版数据位于项目根目录 `.sapere-dev/`，正式版数据位于 Tauri 应用本地数据目录。
 - `pnpm check` 检查前端类型。
 - `cargo check --locked --manifest-path src-tauri/Cargo.toml` 检查 Rust 后端。
