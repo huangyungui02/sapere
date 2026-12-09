@@ -16,7 +16,9 @@ async fn import_epub(
     library: State<'_, Library>,
 ) -> Result<BookPreview, String> {
     let (bytes, filename) = read_epub_request(request)?;
-    library.import(bytes, filename).await
+    library
+        .import(bytes, filename, chapter_analysis::plan_import)
+        .await
 }
 
 #[tauri::command]

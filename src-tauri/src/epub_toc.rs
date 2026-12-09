@@ -1,24 +1,25 @@
 //! Chapter boundaries from EPUB 3 navigation documents and EPUB 2 NCX files.
 
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     io::{Cursor, Read},
 };
 
 use roxmltree::{Document, Node, ParsingOptions};
+use serde::Serialize;
 use zip::ZipArchive;
 
 const MAX_MEMBER_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_TOTAL_BYTES: u64 = 128 * 1024 * 1024;
 pub const ARCHIVE_URL: &str = "https://epub.invalid/";
 
-struct Archive<'a> {
-    zip: ZipArchive<Cursor<&'a [u8]>>,
+struct Archive {
+    zip: ZipArchive<Cursor<Vec<u8>>>,
     remaining: u64,
 }
 
-impl<'a> Archive<'a> {
-    fn open(bytes: &'a [u8]) -> Option<Self> {
+impl Archive {
+    fn open(bytes: Vec<u8>) -> Option<Self> {
         Some(Self {
             zip: ZipArchive::new(Cursor::new(bytes)).ok()?,
             remaining: MAX_TOTAL_BYTES,
@@ -55,14 +56,40 @@ struct Resource<'a> {
 
 struct Target {
     anchor: String,
-    title: String,
+    entry: usize,
 }
 
-pub struct TocBook<'a> {
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct Position {
+    file: usize,
+    offset: usize,
+}
+
+struct TocEntry {
+    title: String,
+    subtree_end: usize,
+    start: Option<Position>,
+    span: Option<(Position, Position)>,
+}
+
+struct ContentFile {
+    path: String,
+    html: String,
+}
+
+pub struct TocBook {
     pub title: String,
     pub authors: Vec<String>,
-    pub sections: Vec<Section>,
-    archive: Archive<'a>,
+    pub text_characters: u32,
+    toc: Vec<TocEntry>,
+    files: Vec<ContentFile>,
+    archive: Archive,
+}
+
+#[derive(Serialize)]
+struct DirectoryEntry<'a> {
+    id: usize,
+    title: &'a str,
 }
 
 pub struct Section {
@@ -75,13 +102,144 @@ pub struct Part {
     pub html: String,
 }
 
-impl TocBook<'_> {
+impl TocBook {
     pub fn read_image(&mut self, path: &str) -> Option<Vec<u8>> {
         self.archive.read(path).filter(|bytes| !bytes.is_empty())
     }
+
+    pub fn directory(&self) -> serde_json::Value {
+        let toc: Vec<_> = self
+            .toc
+            .iter()
+            .enumerate()
+            .filter(|(_, entry)| entry.span.is_some() && !entry.title.is_empty())
+            .map(|(id, entry)| DirectoryEntry {
+                id,
+                title: &entry.title,
+            })
+            .collect();
+        serde_json::json!({
+            "text_characters": self.text_characters,
+            "toc": toc,
+        })
+    }
+
+    pub fn sections(
+        &self,
+        plan: Option<&crate::chapter_analysis::ImportPlan>,
+    ) -> Option<(Vec<Section>, bool)> {
+        if let Some(plan) = plan
+            && let Some(ranges) = self.planned_ranges(plan)
+            && let Some(sections) = self.slice_sections(ranges)
+            && sections.iter().any(|section| !section.parts.is_empty())
+        {
+            return Some((sections, true));
+        }
+
+        // Keep the original navigation import available when Gemini is unavailable.
+        let mut starts = BTreeMap::new();
+        for (id, entry) in self.toc.iter().enumerate() {
+            if let Some(start) = entry.start
+                && !entry.title.is_empty()
+            {
+                starts
+                    .entry(start)
+                    .and_modify(|previous: &mut usize| {
+                        if id < self.toc[*previous].subtree_end {
+                            *previous = id;
+                        }
+                    })
+                    .or_insert(id);
+            }
+        }
+        let mut starts = starts.into_iter().peekable();
+        let end = Position {
+            file: self.files.len(),
+            offset: 0,
+        };
+        let mut ranges = Vec::new();
+        while let Some((start, id)) = starts.next() {
+            let stop = starts.peek().map_or(end, |&(position, _)| position);
+            ranges.push((start, stop, self.toc[id].title.as_str()));
+        }
+        self.slice_sections(ranges)
+            .map(|sections| (sections, false))
+    }
+
+    fn planned_ranges(
+        &self,
+        plan: &crate::chapter_analysis::ImportPlan,
+    ) -> Option<Vec<(Position, Position, &str)>> {
+        let mut ranges = Vec::new();
+        let mut previous_subtree_end = 0;
+        let mut previous_stop = None;
+        for &id in &plan.chapter_ids {
+            let entry = self.toc.get(id)?;
+            let (start, stop) = entry.span?;
+            if id < previous_subtree_end
+                || entry.title.is_empty()
+                || previous_stop.is_some_and(|end| end > start)
+            {
+                return None;
+            }
+            ranges.push((start, stop, entry.title.as_str()));
+            previous_subtree_end = entry.subtree_end;
+            previous_stop = Some(stop);
+        }
+        Some(ranges)
+    }
+
+    fn slice_sections(&self, ranges: Vec<(Position, Position, &str)>) -> Option<Vec<Section>> {
+        if ranges.is_empty() {
+            return None;
+        }
+        let mut sections = Vec::new();
+        let mut slices = vec![Vec::new(); self.files.len()];
+        for (chapter, (start, stop, title)) in ranges.into_iter().enumerate() {
+            sections.push(Section {
+                title: title.to_owned(),
+                parts: Vec::new(),
+            });
+            add_slices(&mut slices, chapter, start, stop);
+        }
+        for (file, slices) in self.files.iter().zip(slices) {
+            if slices.is_empty() {
+                continue;
+            }
+            for (chapter, html) in slice_html(&file.html, &slices)? {
+                sections[chapter].parts.push(Part {
+                    path: file.path.clone(),
+                    html,
+                });
+            }
+        }
+        Some(sections)
+    }
 }
 
-pub fn read(bytes: &[u8]) -> Option<TocBook<'_>> {
+fn add_slices(
+    slices: &mut [Vec<(usize, usize, usize)>],
+    chapter: usize,
+    start: Position,
+    stop: Position,
+) {
+    let last = if stop.offset == 0 {
+        stop.file
+    } else {
+        stop.file + 1
+    };
+    for (file, slices) in slices.iter_mut().enumerate().take(last).skip(start.file) {
+        let from = if file == start.file { start.offset } else { 0 };
+        let to = if file == stop.file {
+            stop.offset
+        } else {
+            usize::MAX
+        };
+        slices.push((chapter, from, to));
+    }
+}
+
+pub fn read(bytes: Vec<u8>) -> Option<TocBook> {
     let mut archive = Archive::open(bytes)?;
     let container = archive.text("META-INF/container.xml")?;
     let container = parse_xml(&container)?;
@@ -120,32 +278,40 @@ pub fn read(bytes: &[u8]) -> Option<TocBook<'_>> {
         Some(item) => (item, false),
         None => (manifest.get(spine.attribute("toc")?)?, true),
     };
-    let mut targets = read_targets(&mut archive, &navigation.path, ncx, &files)?;
+    let (mut toc, mut targets) = read_targets(&mut archive, &navigation.path, ncx, &files)?;
+    let mut content = Vec::new();
+    let mut text_characters = 0;
+    let front_matter_files: Vec<_> = child(root, "guide")
+        .into_iter()
+        .flat_map(|guide| guide.children())
+        .filter(|reference| matches!(reference.attribute("type"), Some("cover" | "toc")))
+        .filter_map(|reference| {
+            resolve(&package_path, reference.attribute("href")?).map(|item| item.0)
+        })
+        .collect();
 
-    let mut sections: Vec<Section> = Vec::new();
     for path in files {
-        let points = targets.remove(path).unwrap_or_default();
-        if sections.is_empty() && points.is_empty() {
-            continue;
-        }
         let html = unwrap_svg_images(archive.text(path)?);
-        for (title, html) in split_html(&html, &points)? {
-            if let Some(title) = title {
-                sections.push(Section {
-                    title,
-                    parts: Vec::new(),
-                });
-            }
-            if let Some(section) = sections.last_mut()
-                && !html.trim().is_empty()
-            {
-                section.parts.push(Part {
-                    path: path.to_owned(),
-                    html,
-                });
-            }
+        let points = targets.remove(path).unwrap_or_default();
+        let characters = index_html(&html, &points, content.len(), &mut toc);
+        if !front_matter_files.iter().any(|entry| entry == path) {
+            text_characters += characters;
         }
+        content.push(ContentFile {
+            path: path.to_owned(),
+            html,
+        });
     }
+    if toc.iter().all(|entry| entry.start.is_none()) {
+        return None;
+    }
+    index_toc_spans(
+        &mut toc,
+        Position {
+            file: content.len(),
+            offset: 0,
+        },
+    );
 
     let metadata = child(root, "metadata");
     let title = metadata
@@ -161,7 +327,9 @@ pub fn read(bytes: &[u8]) -> Option<TocBook<'_>> {
     Some(TocBook {
         title,
         authors,
-        sections,
+        text_characters: text_characters as u32,
+        toc,
+        files: content,
         archive,
     })
 }
@@ -236,12 +404,14 @@ fn is_nav(item: &Resource<'_>) -> bool {
         .any(|property| property == "nav")
 }
 
+type Targets = HashMap<String, Vec<Target>>;
+
 fn read_targets(
-    archive: &mut Archive<'_>,
+    archive: &mut Archive,
     path: &str,
     ncx: bool,
     files: &[&str],
-) -> Option<HashMap<String, Vec<Target>>> {
+) -> Option<(Vec<TocEntry>, Targets)> {
     let source = archive.text(path)?;
     let document = parse_xml(&source)?;
     let nav = if ncx {
@@ -257,17 +427,19 @@ fn read_targets(
         })?;
         child(nav, "ol")?
     };
+    let mut entries = Vec::new();
     let mut targets = HashMap::new();
-    collect_targets(nav, path, ncx, files, &mut targets);
-    (!targets.is_empty()).then_some(targets)
+    collect_targets(nav, path, ncx, &mut entries, &mut targets);
+    targets.retain(|file, _| files.contains(&file.as_str()));
+    (!targets.is_empty()).then_some((entries, targets))
 }
 
 fn collect_targets(
     list: Node<'_, '_>,
     path: &str,
     ncx: bool,
-    files: &[&str],
-    targets: &mut HashMap<String, Vec<Target>>,
+    entries: &mut Vec<TocEntry>,
+    targets: &mut Targets,
 ) {
     let item_tag = if ncx { "navPoint" } else { "li" };
     for item in list.children().filter(|node| node.has_tag_name(item_tag)) {
@@ -277,20 +449,103 @@ fn collect_targets(
             child(item, "a")
         };
         let href = link.and_then(|node| node.attribute(if ncx { "src" } else { "href" }));
-        let label = if ncx { child(item, "navLabel") } else { link };
-        let target = href
-            .and_then(|url| resolve(path, url))
-            .filter(|(file, _)| files.contains(&file.as_str()))
-            .zip(label.map(text).filter(|title| !title.is_empty()));
-        if let Some(((file, anchor), title)) = target {
+        let label = if ncx {
+            child(item, "navLabel")
+        } else {
+            link.or_else(|| child(item, "span"))
+        };
+        let title = label.map_or_else(String::new, text);
+        let id = entries.len();
+        entries.push(TocEntry {
+            title,
+            subtree_end: id + 1,
+            start: None,
+            span: None,
+        });
+
+        let nested = if ncx { Some(item) } else { child(item, "ol") };
+        if let Some(nested) = nested {
+            collect_targets(nested, path, ncx, entries, targets);
+        }
+        entries[id].subtree_end = entries.len();
+
+        if let Some((file, anchor)) = href.and_then(|url| resolve(path, url)) {
             targets
                 .entry(file)
                 .or_default()
-                .push(Target { anchor, title });
-        } else if ncx {
-            collect_targets(item, path, true, files, targets);
-        } else if let Some(nested) = child(item, "ol") {
-            collect_targets(nested, path, false, files, targets);
+                .push(Target { anchor, entry: id });
+        }
+    }
+}
+
+fn index_html(html: &str, targets: &[Target], file: usize, toc: &mut [TocEntry]) -> usize {
+    let document = parse_xml(html);
+    let body = document
+        .as_ref()
+        .and_then(|doc| doc.descendants().find(|node| node.has_tag_name("body")));
+    let start = Position {
+        file,
+        offset: body
+            .and_then(|node| node.first_child())
+            .map_or(0, |node| node.range().start),
+    };
+    let mut characters = 0;
+    let mut anchors = HashMap::new();
+    if let Some(body) = body {
+        let mut hidden_until = 0;
+        for node in body.descendants() {
+            let offset = node.range().start;
+            if offset < hidden_until {
+                continue;
+            }
+            if node.is_text() {
+                characters += node
+                    .text()
+                    .unwrap_or_default()
+                    .chars()
+                    .filter(|c| c.is_alphanumeric())
+                    .count();
+                continue;
+            }
+            if !node.is_element() {
+                continue;
+            }
+            if matches!(node.tag_name().name(), "script" | "style" | "svg" | "math")
+                || node.has_attribute("hidden")
+            {
+                hidden_until = node.range().end;
+                continue;
+            }
+            if let Some(anchor) = node.attribute("id").or_else(|| node.attribute("name")) {
+                let position = if node == body {
+                    start
+                } else {
+                    Position { file, offset }
+                };
+                anchors.entry(anchor).or_insert(position);
+            }
+        }
+    }
+    for target in targets {
+        toc[target.entry].start = if target.anchor.is_empty() {
+            Some(start)
+        } else {
+            anchors.get(target.anchor.as_str()).copied()
+        };
+    }
+    characters
+}
+
+fn index_toc_spans(entries: &mut [TocEntry], end: Position) {
+    let mut next = vec![end; entries.len() + 1];
+    for (id, entry) in entries.iter().enumerate().rev() {
+        next[id] = entry.start.unwrap_or(next[id + 1]);
+    }
+    for (id, entry) in entries.iter_mut().enumerate() {
+        let start = next[id];
+        let end = next[entry.subtree_end];
+        if start < end {
+            entry.span = Some((start, end));
         }
     }
 }
@@ -332,86 +587,59 @@ pub fn resolve(base: &str, href: &str) -> Option<(String, String)> {
     (!segments.is_empty()).then(|| (segments.join("/"), anchor))
 }
 
-fn split_html(html: &str, targets: &[Target]) -> Option<Vec<(Option<String>, String)>> {
-    if targets.iter().all(|target| target.anchor.is_empty()) {
-        return Some(vec![(
-            targets.first().map(|target| target.title.clone()),
-            html.to_owned(),
-        )]);
+fn slice_html(html: &str, slices: &[(usize, usize, usize)]) -> Option<Vec<(usize, String)>> {
+    let mut parts = Vec::new();
+    if let [(chapter, 0, usize::MAX)] = slices {
+        return Some(vec![(*chapter, html.to_owned())]);
     }
     let document = parse_xml(html)?;
     let body = document
         .descendants()
         .find(|node| node.has_tag_name("body"))?;
-    let (first, last) = (body.first_child()?, body.last_child()?);
-    let start = first.range().start;
-    let end = last.range().end;
-    let by_id: HashMap<_, _> = body
+    let Some(first) = body.first_child() else {
+        return Some(parts);
+    };
+    let body_start = first.range().start;
+    let body_end = body.last_child()?.range().end;
+    let by_offset: HashMap<_, _> = body
         .descendants()
-        .filter(|node| node.is_element())
-        .filter_map(|node| {
-            node.attribute("id")
-                .or_else(|| node.attribute("name"))
-                .map(|id| (id, node))
-        })
+        .filter(|node| node.is_element() && *node != body)
+        .map(|node| (node.range().start, node))
         .collect();
-    let mut boundaries: Vec<_> = targets
-        .iter()
-        .map(|target| {
-            if target.anchor.is_empty() {
-                Some((start, None, Some(target.title.clone())))
-            } else {
-                let node = *by_id.get(target.anchor.as_str())?;
-                if node == body {
-                    Some((start, None, Some(target.title.clone())))
-                } else {
-                    Some((node.range().start, Some(node), Some(target.title.clone())))
-                }
+    for &(chapter, start, end) in slices {
+        let start = start.max(body_start);
+        let end = end.min(body_end);
+        if start >= end {
+            continue;
+        }
+        let mut fragment = String::new();
+        if start > body_start {
+            let ancestors: Vec<_> = by_offset
+                .get(&start)?
+                .ancestors()
+                .skip(1)
+                .take_while(|ancestor| *ancestor != body)
+                .collect();
+            for ancestor in ancestors.iter().rev() {
+                fragment.push('<');
+                fragment.push_str(ancestor.tag_name().name());
+                fragment.push('>');
             }
-        })
-        .collect::<Option<Vec<_>>>()?;
-    boundaries.sort_by_key(|(offset, _, _)| *offset);
-    boundaries.dedup_by_key(|(offset, _, _)| *offset);
-    if boundaries
-        .first()
-        .is_none_or(|(offset, _, _)| *offset > start)
-    {
-        boundaries.insert(0, (start, None, None));
+        }
+        fragment.push_str(&html[start..end]);
+        if end < body_end {
+            for ancestor in by_offset
+                .get(&end)?
+                .ancestors()
+                .skip(1)
+                .take_while(|ancestor| *ancestor != body)
+            {
+                fragment.push_str("</");
+                fragment.push_str(ancestor.tag_name().name());
+                fragment.push('>');
+            }
+        }
+        parts.push((chapter, fragment));
     }
-    boundaries.push((end, None, None));
-    Some(
-        boundaries
-            .windows(2)
-            .map(|pair| {
-                let (start, left, title) = &pair[0];
-                let (end, right, _) = pair[1];
-                let mut fragment = String::new();
-                if let Some(left) = left {
-                    let ancestors: Vec<_> = left
-                        .ancestors()
-                        .skip(1)
-                        .take_while(|ancestor| *ancestor != body)
-                        .collect();
-                    for ancestor in ancestors.iter().rev() {
-                        fragment.push('<');
-                        fragment.push_str(ancestor.tag_name().name());
-                        fragment.push('>');
-                    }
-                }
-                fragment.push_str(&html[*start..end]);
-                if let Some(right) = right {
-                    for ancestor in right
-                        .ancestors()
-                        .skip(1)
-                        .take_while(|ancestor| *ancestor != body)
-                    {
-                        fragment.push_str("</");
-                        fragment.push_str(ancestor.tag_name().name());
-                        fragment.push('>');
-                    }
-                }
-                (title.clone(), fragment)
-            })
-            .collect(),
-    )
+    Some(parts)
 }

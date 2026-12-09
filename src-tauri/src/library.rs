@@ -1,6 +1,8 @@
 use std::{
     collections::HashMap,
-    fs, io,
+    fs,
+    future::Future,
+    io,
     path::{Path, PathBuf},
     sync::{Arc, Weak},
 };
@@ -16,7 +18,7 @@ use surrealdb::{
 use tauri::async_runtime::Mutex;
 
 use crate::{
-    chapter_analysis::{self, ChapterAnalysis, ChapterSummary},
+    chapter_analysis::{self, ChapterAnalysis, ChapterSummary, ImportPlan},
     chapters::{self, Chapter},
 };
 
@@ -34,6 +36,8 @@ pub struct Book {
     title: String,
     authors: Vec<String>,
     summary: Option<String>,
+    text_characters: Option<u32>,
+    ai_chapter_plan: Option<bool>,
 }
 
 #[derive(Serialize)]
@@ -115,24 +119,47 @@ impl Library {
             .map_err(database_error)
     }
 
-    pub async fn import(&self, bytes: Vec<u8>, filename: String) -> Result<BookPreview, String> {
+    pub async fn import<F>(
+        &self,
+        bytes: Vec<u8>,
+        filename: String,
+        planner: impl FnOnce(serde_json::Value) -> F,
+    ) -> Result<BookPreview, String>
+    where
+        F: Future<Output = Result<ImportPlan, String>> + Send,
+    {
         if bytes.is_empty() || bytes.len() > chapters::MAX_EPUB_BYTES {
             return Err("请选择不超过 64 MB 的 EPUB 文件。".into());
         }
         let hash = format!("{:x}", Sha256::digest(&bytes));
-        let _access = self.access.lock().await;
-        if let Some(book) = self.find(&hash).await? {
-            return self.preview(book).await;
+        let book_lock = self.analysis_lock(&hash, None).await;
+        let _import = book_lock.lock().await;
+        {
+            let _access = self.access.lock().await;
+            if let Some(book) = self.find(&hash).await? {
+                return self.preview(book).await;
+            }
         }
 
+        let (prepared, directory_data) = tokio::task::spawn_blocking(move || {
+            let prepared = chapters::prepare(bytes, &filename)?;
+            let directory_data = prepared.directory();
+            Ok::<_, String>((prepared, directory_data))
+        })
+        .await
+        .map_err(|error| format!("无法读取 EPUB 目录：{error}"))??;
+        let plan = planner(directory_data).await.ok();
+
+        let _access = self.access.lock().await;
         let directory = self.books.join(&hash);
         remove_directory(&directory)?;
         let output = directory.clone();
-        let extracted =
-            tokio::task::spawn_blocking(move || chapters::extract(&bytes, &filename, &output))
-                .await
-                .map_err(|error| format!("无法提取 EPUB 章节：{error}"))
-                .and_then(|result| result);
+        let extracted = tokio::task::spawn_blocking(move || {
+            chapters::extract(prepared, plan.as_ref(), &output)
+        })
+        .await
+        .map_err(|error| format!("无法提取 EPUB 章节：{error}"))
+        .and_then(|result| result);
         let extracted = match extracted {
             Ok(extracted) => extracted,
             Err(error) => return Err(cleanup_failed_import(&directory, error)),
@@ -142,6 +169,8 @@ impl Library {
             title: extracted.title,
             authors: extracted.authors,
             summary: None,
+            text_characters: Some(extracted.text_characters),
+            ai_chapter_plan: Some(extracted.ai_chapter_plan),
         };
         if let Err(error) = self
             .db
@@ -406,6 +435,10 @@ mod tests {
     use super::*;
     use crate::tests::toc_fixture;
 
+    async fn offline(_: serde_json::Value) -> Result<ImportPlan, String> {
+        Err("offline".into())
+    }
+
     #[test]
     fn deduplicates_persists_and_deletes_only_the_selected_book() {
         let runtime = crate::application_runtime().unwrap();
@@ -416,12 +449,21 @@ mod tests {
                 let bytes = toc_fixture(false);
                 let expected_id = format!("{:x}", Sha256::digest(&bytes));
                 let first = library
-                    .import(bytes.clone(), "first.epub".into())
+                    .import(bytes.clone(), "first.epub".into(), |_| async {
+                        Ok(ImportPlan {
+                            chapter_ids: vec![1, 3],
+                        })
+                    })
                     .await
                     .unwrap();
-                let duplicate = library.import(bytes, "renamed.epub".into()).await.unwrap();
+                let duplicate = library
+                    .import(bytes, "renamed.epub".into(), offline)
+                    .await
+                    .unwrap();
                 assert_eq!(first.book.book_id, expected_id);
                 assert_eq!(first.book.book_id, duplicate.book.book_id);
+                assert_eq!(duplicate.book.text_characters, Some(33));
+                assert_eq!(duplicate.book.ai_chapter_plan, Some(true));
                 assert_eq!(library.list().await.unwrap().len(), 1);
                 assert!(first.directory.join("assets/1.svg").is_file());
                 assert!(
@@ -479,7 +521,7 @@ mod tests {
                     .unwrap();
 
                 let other = library
-                    .import(toc_fixture(true), "other.epub".into())
+                    .import(toc_fixture(true), "other.epub".into(), offline)
                     .await
                     .unwrap();
                 let other_id = other.book.book_id;

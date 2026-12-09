@@ -8,7 +8,13 @@
   type ChapterAnalysis = { is_substantive: boolean; points: string[]; summary: string };
   type Chapter = { number: number; title: string; markdown: string; analysis: ChapterAnalysis | null };
   type Book = { book_id: string; title: string; authors: string[] };
-  type Preview = Book & { directory: string; chapters: Chapter[]; summary: string | null };
+  type Preview = Book & {
+    directory: string;
+    chapters: Chapter[];
+    summary: string | null;
+    text_characters: number | null;
+    ai_chapter_plan: boolean | null;
+  };
 
   let books = $state.raw<Book[]>([]);
   let preview = $state.raw<Preview | null>(null);
@@ -328,11 +334,17 @@
           <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5">
             <div class="min-w-0 grow basis-full sm:basis-40">
               <h2 class="truncate text-sm font-semibold" title={preview.title}>{preview.title}</h2>
-              {#if preview.authors.length}
-                <p class="mt-0.5 truncate text-xs text-muted-foreground" title={preview.authors.join("、")}>
-                  {preview.authors.join("、")}
-                </p>
-              {/if}
+              <div class="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+                {#if preview.authors.length}
+                  <span class="truncate" title={preview.authors.join("、")}>{preview.authors.join("、")}</span>
+                {/if}
+                {#if preview.text_characters}
+                  <span>约 {preview.text_characters.toLocaleString("zh-CN")} 字</span>
+                {/if}
+                {#if preview.ai_chapter_plan != null}
+                  <span>{preview.ai_chapter_plan ? "AI 已选定章节" : "按原书目录切分"}</span>
+                {/if}
+              </div>
             </div>
             <div class="flex flex-wrap items-center gap-1.5">
               {#if analyzedCount < preview.chapters.length || canSummarize}

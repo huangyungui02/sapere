@@ -9,7 +9,7 @@ use xberg::{
 };
 
 use crate::{
-    chapter_analysis::ChapterAnalysis,
+    chapter_analysis::{ChapterAnalysis, ImportPlan},
     epub_toc::{self, ARCHIVE_URL, TocBook},
 };
 
@@ -19,6 +19,8 @@ const IMAGE_EXTENSIONS: &[&str] = &["jpg", "jpeg", "png", "gif", "webp", "svg", 
 pub struct ExtractedBook {
     pub title: String,
     pub authors: Vec<String>,
+    pub text_characters: u32,
+    pub ai_chapter_plan: bool,
     pub chapters: Vec<Chapter>,
 }
 
@@ -31,12 +33,28 @@ pub struct Chapter {
     pub analysis: Option<ChapterAnalysis>,
 }
 
-pub fn extract(bytes: &[u8], filename: &str, directory: &Path) -> Result<ExtractedBook, String> {
+pub fn prepare(bytes: Vec<u8>, filename: &str) -> Result<TocBook, String> {
     let mut book = epub_toc::read(bytes).ok_or("无法从 EPUB 读取有效的章节目录。")?;
-    let fallback_title = filename.rsplit_once('.').map_or(filename, |(stem, _)| stem);
+    if book.title.is_empty() {
+        book.title = filename
+            .rsplit_once('.')
+            .map_or(filename, |(stem, _)| stem)
+            .to_owned();
+    }
+    Ok(book)
+}
+
+pub fn extract(
+    mut book: TocBook,
+    plan: Option<&ImportPlan>,
+    directory: &Path,
+) -> Result<ExtractedBook, String> {
     let mut images = HashMap::new();
     let mut chapters = Vec::new();
-    for section in std::mem::take(&mut book.sections) {
+    let (sections, ai_chapter_plan) = book
+        .sections(plan)
+        .ok_or("无法从 EPUB 读取有效的章节目录。")?;
+    for section in sections {
         let mut parts = Vec::new();
         for part in section.parts {
             // Resolve each part against its own archive path before combining parts.
@@ -80,19 +98,17 @@ pub fn extract(bytes: &[u8], filename: &str, directory: &Path) -> Result<Extract
         return Err("EPUB 中没有可读取的正文。".into());
     }
     Ok(ExtractedBook {
-        title: if book.title.is_empty() {
-            fallback_title.to_owned()
-        } else {
-            book.title
-        },
+        title: book.title,
         authors: book.authors,
+        text_characters: book.text_characters,
+        ai_chapter_plan,
         chapters,
     })
 }
 
 fn save_images(
     markdown: &str,
-    book: &mut TocBook<'_>,
+    book: &mut TocBook,
     directory: &Path,
     images: &mut HashMap<String, String>,
 ) -> Result<String, String> {

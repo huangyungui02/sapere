@@ -2,7 +2,7 @@ use std::io::{Cursor, Write};
 
 use zip::{ZipWriter, write::SimpleFileOptions};
 
-use crate::chapters;
+use crate::{chapter_analysis::ImportPlan, chapters};
 
 fn epub_without_navigation() -> Vec<u8> {
     zip_epub([
@@ -84,15 +84,21 @@ pub(super) fn toc_fixture(use_ncx: bool) -> Vec<u8> {
         (
             "OPS/nav.xhtml",
             r##"<html xmlns:epub="http://www.idpf.org/2007/ops"><body><nav epub:type="toc"><ol>
+            <li><a href="text/main.xhtml#first">第一部分</a><ol>
             <li><a href="text/main.xhtml#first">目录第一章</a></li>
+            <li><a href="text/main.xhtml#missing">失效链接</a></li>
             <li><a href="text/main.xhtml#second">目录第二章</a></li>
+            </ol></li>
             </ol></nav></body></html>"##,
         ),
         (
             "OPS/toc.ncx",
             r##"<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/"><navMap>
+            <navPoint><navLabel><text>第一部分</text></navLabel><content src="text/main.xhtml#first"/>
             <navPoint><navLabel><text>目录第一章</text></navLabel><content src="text/main.xhtml#first"/></navPoint>
+            <navPoint><navLabel><text>失效链接</text></navLabel><content src="text/main.xhtml#missing"/></navPoint>
             <navPoint><navLabel><text>目录第二章</text></navLabel><content src="text/main.xhtml#second"/></navPoint>
+            </navPoint>
             </navMap></ncx>"##,
         ),
         (
@@ -103,7 +109,7 @@ pub(super) fn toc_fixture(use_ncx: bool) -> Vec<u8> {
             <blockquote>普通引文</blockquote><ol><li>有序项目</li></ol>
             <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
                 <title>示意图</title><image xlink:href="../assets/a%20b.svg"/>
-            </svg><p id="second">第二章原文</p>
+            </svg><h2 id="second">第二章原文</h2>
             </section></body></html>"#,
         ),
         (
@@ -121,8 +127,12 @@ pub(super) fn toc_fixture(use_ncx: bool) -> Vec<u8> {
 fn extracts_navigation_chapters_and_saves_relative_images() {
     for use_ncx in [false, true] {
         let directory = tempfile::tempdir().unwrap();
-        let book =
-            chapters::extract(&toc_fixture(use_ncx), "sample.epub", directory.path()).unwrap();
+        let book = chapters::extract(
+            chapters::prepare(toc_fixture(use_ncx), "sample.epub").unwrap(),
+            None,
+            directory.path(),
+        )
+        .unwrap();
         assert_eq!(book.title, "目录测试");
         assert_eq!(book.authors, ["测试作者"]);
         let [first, second] = book.chapters.as_slice() else {
@@ -147,9 +157,56 @@ fn extracts_navigation_chapters_and_saves_relative_images() {
 
 #[test]
 fn extraction_requires_navigation_even_when_body_has_headings() {
-    let directory = tempfile::tempdir().unwrap();
-    let error = chapters::extract(&epub_without_navigation(), "实验.epub", directory.path())
+    let error = chapters::prepare(epub_without_navigation(), "实验.epub")
         .err()
         .expect("EPUB without navigation should be rejected");
     assert_eq!(error, "无法从 EPUB 读取有效的章节目录。");
+}
+
+#[test]
+fn sends_only_titles_and_keeps_only_selected_chapter_ranges() {
+    let directory = tempfile::tempdir().unwrap();
+    let prepare = || chapters::prepare(toc_fixture(false), "sample.epub").unwrap();
+    assert_eq!(
+        prepare().directory(),
+        serde_json::json!({
+            "text_characters": 33,
+            "toc": [
+                { "id": 0, "title": "第一部分" },
+                { "id": 1, "title": "目录第一章" },
+                { "id": 3, "title": "目录第二章" }
+            ]
+        })
+    );
+    let import = |chapter_ids| {
+        chapters::extract(
+            prepare(),
+            Some(&ImportPlan { chapter_ids }),
+            directory.path(),
+        )
+        .unwrap()
+    };
+
+    let book = import(vec![1]);
+    assert!(book.ai_chapter_plan);
+    assert_eq!(book.chapters.len(), 1);
+    assert_eq!(book.chapters[0].title, "目录第一章");
+    assert!(!book.chapters[0].markdown.contains("第二章"));
+
+    let book = import(vec![3]);
+    assert!(book.ai_chapter_plan);
+    assert_eq!(book.chapters.len(), 1);
+    assert!(book.chapters[0].markdown.contains("第二章续页"));
+    assert!(!book.chapters[0].markdown.contains("第一章"));
+
+    let book = import(vec![0]);
+    assert!(book.ai_chapter_plan);
+    assert_eq!(book.chapters.len(), 1);
+    assert_eq!(book.chapters[0].title, "第一部分");
+    assert!(book.chapters[0].markdown.contains("第一章原文"));
+    assert!(book.chapters[0].markdown.contains("第二章原文"));
+
+    let book = import(vec![0, 1]);
+    assert!(!book.ai_chapter_plan);
+    assert_eq!(book.chapters.len(), 2);
 }

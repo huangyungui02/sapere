@@ -15,7 +15,7 @@ Sapere 是本地优先的个人知识库。当前支持 EPUB 章节切分、Mark
 
 ## 当前开发阶段
 
-- 首页按 EPUB 自带目录提取章节，由 Xberg 逐章转换成 Markdown。原始 EPUB 的 SHA-256 是书籍 ID，重复导入会打开已有记录。Markdown 以相对路径引用书内图片。删除书籍会清理书籍记录、章节和图片目录。
+- 首页读取 EPUB 的完整目录及估算字数。配置 Gemini 后，导入时只发送全书估算字数和 EPUB 目录标题及其 ID，由它选出同一语义层级的章节 ID。程序校验并按所选条目在原书中的范围切分，离线或方案无效时沿用原书目录，由 Xberg 逐章转换成 Markdown。原始 EPUB 的 SHA-256 是书籍 ID，重复导入会打开已有记录。Markdown 以相对路径引用书内图片。删除书籍会清理书籍记录、章节和图片目录。
 - 点击「提炼章节」后，应用并发发送待处理章节的标题、Markdown 文本及书名和作者。正文摘要的提示词要求不超过 400 字，封面、前言、参考文献等标记为「非正文」。每章结果立即保存。章节提炼完成后，根据正文摘要生成书籍简介，提示词要求不超过 800 字，结果完整存入 `book.summary`。
 
 ## UI 约定
@@ -26,7 +26,7 @@ Sapere 是本地优先的个人知识库。当前支持 EPUB 章节切分、Mark
 ## 开发命令
 
 - `just dev` 使用 `.sapere-dev/surrealdb` 启动本地 SurrealDB，数据库就绪后启动开发版。如果数据库已在运行，可直接用 `pnpm tauri dev`。开发版固定连接 `ws://localhost:8000`，命名空间和数据库均为 `main`，用户名和密码均为 `root`。
-- 使用章节提炼时，在启动应用前设置 `GEMINI_API_KEY`。EPUB 导入和 Markdown 预览可离线使用。
+- 使用 AI 选章和章节提炼时，在启动应用前设置 `GEMINI_API_KEY`。EPUB 导入和 Markdown 预览可离线使用。
 - 开发版图片位于项目根目录 `.sapere-dev/books/`，开发数据库由本地服务管理。正式版数据库和图片位于 Tauri 应用本地数据目录。
 - `pnpm check` 检查前端类型。
 - `cargo check --locked --manifest-path src-tauri/Cargo.toml` 检查 Rust 后端。
