@@ -8,7 +8,7 @@
   type ChapterAnalysis = { is_substantive: boolean; points: string[]; summary: string };
   type Chapter = { number: number; title: string; markdown: string; analysis: ChapterAnalysis | null };
   type Book = { book_id: string; title: string; authors: string[] };
-  type Preview = Book & { directory: string; chapters: Chapter[] };
+  type Preview = Book & { directory: string; chapters: Chapter[]; summary: string | null };
 
   let books = $state.raw<Book[]>([]);
   let preview = $state.raw<Preview | null>(null);
@@ -22,6 +22,9 @@
 
   const chapter = $derived(selected === null ? undefined : preview?.chapters[selected]);
   const analyzedCount = $derived(preview?.chapters.filter((item) => item.analysis).length ?? 0);
+  const canSummarize = $derived(
+    preview && !preview.summary && analyzedCount === preview.chapters.length && hasChapterSummaries(preview),
+  );
   const pointGroups = $derived(preview?.chapters.flatMap((item, index) => {
     const points = item.analysis?.points;
     return points?.length ? [{ number: item.number, title: item.title, index, points }] : [];
@@ -63,8 +66,12 @@
 
   function showBook(book: Preview) {
     preview = book;
-    selectChapter(book.chapters.some((item) => item.analysis?.points.length) ? null : 0);
+    selectChapter(book.summary || book.chapters.some((item) => item.analysis?.points.length) ? null : 0);
     confirmDelete = false;
+  }
+
+  function hasChapterSummaries(book: Preview) {
+    return book.chapters.some((item) => item.analysis?.is_substantive && item.analysis.summary.trim());
   }
 
   function selectChapter(index: number | null) {
@@ -95,14 +102,14 @@
   }
 
   async function analyzeChapters(book: Preview) {
-    await run("正在提炼章节…", async () => {
+    const chapters = book.chapters.filter((item) => !item.analysis);
+    await run(chapters.length ? "正在提炼章节…" : "正在生成简介…", async () => {
       selectChapter(null);
-      const chapters = book.chapters.filter((item) => !item.analysis);
       const failures: string[] = [];
       let currentBook = book;
       let completed = book.chapters.length - chapters.length;
       const progress = () => `正在提炼章节（已完成 ${completed}/${book.chapters.length}）…`;
-      pending = progress();
+      if (chapters.length) pending = progress();
 
       await Promise.all(chapters.map(async (item) => {
         try {
@@ -125,6 +132,16 @@
           notice = failures.join("\n");
         }
       }));
+
+      if (failures.length || currentBook.summary || !hasChapterSummaries(currentBook)) return;
+      pending = "正在生成简介…";
+      try {
+        const summary = await invoke<string>("summarize_book", { bookId: book.book_id });
+        preview = { ...currentBook, summary };
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        notice = `简介生成失败。${detail}`;
+      }
     });
   }
 
@@ -245,7 +262,7 @@
                 onclick={() => selectChapter(null)}
               >
                 <Sparkles data-icon="inline-start" aria-hidden="true" />
-                全书要点
+                全书概览
               </Button>
             </li>
             {#each preview.chapters as item, index (item.number)}
@@ -296,7 +313,7 @@
                   selectChapter(value === "" ? null : Number(value));
                 }}
               >
-                <option value="">全书要点</option>
+                <option value="">全书概览</option>
                 {#each preview.chapters as item, index (item.number)}
                   <option value={index}>{item.title}</option>
                 {/each}
@@ -318,7 +335,7 @@
               {/if}
             </div>
             <div class="flex flex-wrap items-center gap-1.5">
-              {#if analyzedCount < preview.chapters.length}
+              {#if analyzedCount < preview.chapters.length || canSummarize}
                 <Button
                   variant="outline"
                   size="sm"
@@ -327,7 +344,7 @@
                   onclick={() => preview && analyzeChapters(preview)}
                 >
                   <Sparkles data-icon="inline-start" aria-hidden="true" />
-                  {analyzedCount ? "继续提炼" : "提炼章节"}
+                  {canSummarize ? "生成简介" : analyzedCount ? "继续提炼" : "提炼章节"}
                 </Button>
               {/if}
               {#if chapter}
@@ -365,8 +382,10 @@
                 确认删除
               </Button>
             </div>
+          {:else if canSummarize}
+            <p id="gemini-details" class="mt-1.5 text-xs text-muted-foreground">生成简介时，书名、作者和正文各章的摘要会发送给 Gemini。</p>
           {:else if analyzedCount < preview.chapters.length}
-            <p id="gemini-details" class="mt-1.5 text-xs text-muted-foreground">点击提炼后，待处理章节的文本会发送给 Gemini。</p>
+            <p id="gemini-details" class="mt-1.5 text-xs text-muted-foreground">提炼时会将书名、作者和待处理章节的文本发送给 Gemini，之后根据章节摘要生成简介。</p>
           {:else}
             <p class="mt-1.5 text-xs text-muted-foreground">全部章节已分析</p>
           {/if}
@@ -381,7 +400,7 @@
         >
           <div class="mx-auto max-w-3xl px-5 pt-7 pb-12 sm:px-10 sm:pt-10">
             <h3 id="chapter-title" class="mb-6 wrap-anywhere text-2xl font-semibold tracking-tight sm:text-3xl">
-              {chapter?.title ?? "全书要点"}
+              {chapter?.title ?? "全书概览"}
             </h3>
             {#if chapter}
               {#if chapter.analysis?.points.length}
@@ -411,10 +430,17 @@
                 </article>
               {/if}
             {:else}
+              {#if preview.summary}
+                <section class="mb-8 border-b pb-7" aria-labelledby="book-summary-title">
+                  <h4 id="book-summary-title" class="mb-3 text-lg font-semibold">简介</h4>
+                  <p class="wrap-anywhere whitespace-pre-line text-base/7 sm:text-lg/8">{preview.summary}</p>
+                </section>
+              {/if}
+              <h4 class="mb-4 text-lg font-semibold">全书要点</h4>
               <div class="flex flex-col gap-6">
                 {#each pointGroups as group (group.number)}
                   <section class="flex flex-col gap-3 border-b pb-5 last:border-b-0" aria-labelledby={`points-${group.number}`}>
-                    <h4 id={`points-${group.number}`}>
+                    <h5 id={`points-${group.number}`}>
                       <Button
                         variant="link"
                         class="h-auto max-w-full justify-start px-0 text-left wrap-anywhere whitespace-normal"
@@ -425,7 +451,7 @@
                       >
                         <span class="text-base/6 font-semibold sm:text-lg/7">{group.title}</span>
                       </Button>
-                    </h4>
+                    </h5>
                     {@render pointList(group.points, "gap-3 text-base/7 sm:text-lg/8")}
                   </section>
                 {:else}

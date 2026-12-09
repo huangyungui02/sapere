@@ -39,6 +39,11 @@ async fn analyze_chapter(
 }
 
 #[tauri::command]
+async fn summarize_book(book_id: String, library: State<'_, Library>) -> Result<String, String> {
+    library.summarize_book(&book_id).await
+}
+
+#[tauri::command]
 async fn delete_book(book_id: String, library: State<'_, Library>) -> Result<(), String> {
     library.delete(&book_id).await
 }
@@ -95,14 +100,15 @@ pub fn run() {
     tauri::async_runtime::set(runtime.handle().clone());
     tauri::Builder::default()
         .setup(|app| {
-            let path = if tauri::is_dev() {
+            let dev = tauri::is_dev();
+            let path = if dev {
                 std::path::Path::new(env!("CARGO_MANIFEST_DIR")).with_file_name(".sapere-dev")
             } else {
                 app.path().app_local_data_dir()?
             };
             app.asset_protocol_scope()
                 .allow_directory(path.join("books"), true)?;
-            let open = tauri::async_runtime::spawn(async move { Library::open(&path).await });
+            let open = tauri::async_runtime::spawn(async move { Library::open(&path, dev).await });
             let library = tauri::async_runtime::block_on(open)?.map_err(std::io::Error::other)?;
             app.manage(library);
             Ok(())
@@ -112,6 +118,7 @@ pub fn run() {
             list_books,
             open_book,
             analyze_chapter,
+            summarize_book,
             delete_book
         ])
         .build(tauri::generate_context!())

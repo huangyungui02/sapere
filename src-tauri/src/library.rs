@@ -9,21 +9,22 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use surrealdb::{
     Surreal,
-    engine::local::{Db, SurrealKv},
+    engine::any::{self, Any},
+    opt::auth::Root,
     types::{RecordId, SurrealValue},
 };
 use tauri::async_runtime::Mutex;
 
 use crate::{
-    chapter_analysis::{self, ChapterAnalysis},
+    chapter_analysis::{self, ChapterAnalysis, ChapterSummary},
     chapters::{self, Chapter},
 };
 
 pub struct Library {
-    db: Surreal<Db>,
+    db: Surreal<Any>,
     books: PathBuf,
     access: Mutex<()>,
-    chapter_locks: Mutex<HashMap<(String, u32), Weak<Mutex<()>>>>,
+    analysis_locks: Mutex<HashMap<(String, Option<u32>), Weak<Mutex<()>>>>,
 }
 
 #[derive(Clone, Serialize, SurrealValue)]
@@ -32,6 +33,7 @@ pub struct Book {
     book_id: String,
     title: String,
     authors: Vec<String>,
+    summary: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -51,14 +53,41 @@ struct ChapterForAnalysis {
     analysis: Option<ChapterAnalysis>,
 }
 
+#[derive(PartialEq, SurrealValue)]
+#[surreal(crate = "surrealdb::types")]
+struct ChapterSummarySource {
+    id: RecordId,
+    number: u32,
+    title: String,
+    is_substantive: Option<bool>,
+    summary: Option<String>,
+}
+
 impl Library {
-    pub async fn open(root: &Path) -> Result<Self, String> {
+    pub async fn open(root: &Path, dev: bool) -> Result<Self, String> {
         fs::create_dir_all(root).map_err(|error| format!("无法创建书库目录：{error}"))?;
-        let db = Surreal::new::<SurrealKv>(root.join("surrealdb"))
+        let (db, namespace, database) = if dev {
+            const ENDPOINT: &str = "ws://localhost:8000";
+            let db = any::connect(ENDPOINT)
+                .await
+                .map_err(|error| format!("无法连接开发数据库 {ENDPOINT}：{error}"))?;
+            db.signin(Root {
+                username: "root".into(),
+                password: "root".into(),
+            })
             .await
-            .map_err(database_error)?;
-        db.use_ns("sapere")
-            .use_db("library")
+            .map_err(|error| format!("无法登录开发数据库 {ENDPOINT}：{error}"))?;
+            (db, "main", "main")
+        } else {
+            let path = root.join("surrealdb");
+            let path = path.to_string_lossy().replace('%', "%25");
+            let db = any::connect(format!("surrealkv://{path}"))
+                .await
+                .map_err(database_error)?;
+            (db, "sapere", "library")
+        };
+        db.use_ns(namespace)
+            .use_db(database)
             .await
             .map_err(database_error)?;
         db.query(
@@ -73,7 +102,7 @@ impl Library {
             db,
             books: root.join("books"),
             access: Mutex::new(()),
-            chapter_locks: Mutex::new(HashMap::new()),
+            analysis_locks: Mutex::new(HashMap::new()),
         })
     }
 
@@ -112,6 +141,7 @@ impl Library {
             book_id: hash,
             title: extracted.title,
             authors: extracted.authors,
+            summary: None,
         };
         if let Err(error) = self
             .db
@@ -153,19 +183,11 @@ impl Library {
         number: u32,
     ) -> Result<ChapterAnalysis, String> {
         validate_id(book_id)?;
-        let chapter_lock = {
-            let mut locks = self.chapter_locks.lock().await;
-            locks.retain(|_, lock| lock.strong_count() > 0);
-            let entry = locks.entry((book_id.to_owned(), number)).or_default();
-            entry.upgrade().unwrap_or_else(|| {
-                let lock = Arc::new(Mutex::new(()));
-                *entry = Arc::downgrade(&lock);
-                lock
-            })
-        };
+        let chapter_lock = self.analysis_lock(book_id, Some(number)).await;
         let _analysis = chapter_lock.lock().await;
-        let chapter = {
+        let (book, chapter) = {
             let _access = self.access.lock().await;
+            let book = self.find(book_id).await?.ok_or("书库中没有这本书。")?;
             let chapters: Vec<ChapterForAnalysis> = self
                 .db
                 .query(
@@ -177,14 +199,110 @@ impl Library {
                 .await
                 .and_then(|mut response| response.take(0))
                 .map_err(database_error)?;
-            chapters.into_iter().next().ok_or("书库中没有这一章。")?
+            let chapter = chapters.into_iter().next().ok_or("书库中没有这一章。")?;
+            (book, chapter)
         };
         if let Some(analysis) = chapter.analysis {
             return Ok(analysis);
         }
 
-        let analysis = chapter_analysis::analyze(&chapter.title, &chapter.markdown).await?;
+        let analysis = chapter_analysis::analyze(
+            &book.title,
+            &book.authors,
+            &chapter.title,
+            &chapter.markdown,
+        )
+        .await?;
         self.save_chapter_analysis(chapter.id, analysis).await
+    }
+
+    pub async fn summarize_book(&self, book_id: &str) -> Result<String, String> {
+        validate_id(book_id)?;
+        let book_lock = self.analysis_lock(book_id, None).await;
+        let _analysis = book_lock.lock().await;
+        let (book, sources) = {
+            let _access = self.access.lock().await;
+            let book = self.find(book_id).await?.ok_or("书库中没有这本书。")?;
+            if let Some(summary) = book.summary {
+                return Ok(summary);
+            }
+            (book, self.summary_sources(book_id).await?)
+        };
+        if sources
+            .iter()
+            .any(|chapter| chapter.is_substantive.is_none())
+        {
+            return Err("请先完成所有章节的提炼。".into());
+        }
+        let chapters: Vec<_> = sources
+            .iter()
+            .filter_map(|chapter| {
+                let summary = chapter.summary.as_deref()?.trim();
+                (chapter.is_substantive == Some(true) && !summary.is_empty()).then_some(
+                    ChapterSummary {
+                        title: &chapter.title,
+                        summary,
+                    },
+                )
+            })
+            .collect();
+        if chapters.is_empty() {
+            return Err("这本书没有可用于生成简介的章节摘要。".into());
+        }
+
+        let summary =
+            chapter_analysis::summarize_book(&book.title, &book.authors, &chapters).await?;
+        self.save_book_summary(book_id, &sources, summary).await
+    }
+
+    async fn analysis_lock(&self, book_id: &str, chapter_number: Option<u32>) -> Arc<Mutex<()>> {
+        let mut locks = self.analysis_locks.lock().await;
+        locks.retain(|_, lock| lock.strong_count() > 0);
+        let entry = locks
+            .entry((book_id.to_owned(), chapter_number))
+            .or_default();
+        entry.upgrade().unwrap_or_else(|| {
+            let lock = Arc::new(Mutex::new(()));
+            *entry = Arc::downgrade(&lock);
+            lock
+        })
+    }
+
+    async fn summary_sources(&self, book_id: &str) -> Result<Vec<ChapterSummarySource>, String> {
+        self.db
+            .query(
+                "SELECT id, number, title, extraction.is_substantive AS is_substantive,
+                           extraction.summary AS summary
+                    FROM chapter WHERE book_id = $book_id ORDER BY number;",
+            )
+            .bind(("book_id", book_id.to_owned()))
+            .await
+            .and_then(|mut response| response.take(0))
+            .map_err(database_error)
+    }
+
+    async fn save_book_summary(
+        &self,
+        book_id: &str,
+        sources: &[ChapterSummarySource],
+        summary: String,
+    ) -> Result<String, String> {
+        let _access = self.access.lock().await;
+        if self.summary_sources(book_id).await? != sources {
+            return Err("生成简介期间，书籍章节已发生变化。".into());
+        }
+        let updated: Vec<String> = self
+            .db
+            .query("UPDATE $record SET summary = $summary RETURN VALUE summary;")
+            .bind(("record", RecordId::new("book", book_id.to_owned())))
+            .bind(("summary", summary))
+            .await
+            .and_then(|mut response| response.take(0))
+            .map_err(database_error)?;
+        updated
+            .into_iter()
+            .next()
+            .ok_or_else(|| "这本书已从书库删除。".into())
     }
 
     async fn save_chapter_analysis(
@@ -294,7 +412,7 @@ mod tests {
         runtime
             .block_on(runtime.spawn(async {
                 let directory = tempfile::tempdir().unwrap();
-                let library = Library::open(directory.path()).await.unwrap();
+                let library = Library::open(directory.path(), false).await.unwrap();
                 let bytes = toc_fixture(false);
                 let expected_id = format!("{:x}", Sha256::digest(&bytes));
                 let first = library
@@ -311,6 +429,12 @@ mod tests {
                         .chapters
                         .iter()
                         .all(|chapter| chapter.analysis.is_none())
+                );
+
+                assert!(first.book.summary.is_none());
+                assert_eq!(
+                    library.summarize_book(&expected_id).await.unwrap_err(),
+                    "请先完成所有章节的提炼。"
                 );
 
                 let ids: Vec<RecordId> = library
@@ -343,6 +467,17 @@ mod tests {
                         .unwrap();
                 }
 
+                let sources = library.summary_sources(&expected_id).await.unwrap();
+                assert_eq!(sources[0].id, ids[0]);
+                assert_eq!(sources[0].is_substantive, Some(true));
+                assert_eq!(sources[1].id, ids[1]);
+                assert_eq!(sources[1].is_substantive, Some(false));
+                let summary = "全书讲的是如何通过练习和反馈学习。";
+                library
+                    .save_book_summary(&expected_id, &sources, summary.into())
+                    .await
+                    .unwrap();
+
                 let other = library
                     .import(toc_fixture(true), "other.epub".into())
                     .await
@@ -352,8 +487,10 @@ mod tests {
                 library.shutdown().await.unwrap();
                 drop(library);
 
-                let library = Library::open(directory.path()).await.unwrap();
+                let library = Library::open(directory.path(), false).await.unwrap();
                 let reopened = library.get(&expected_id).await.unwrap();
+                assert_eq!(reopened.book.summary.as_deref(), Some(summary));
+                assert_eq!(library.summarize_book(&expected_id).await.unwrap(), summary);
                 assert_eq!(reopened.chapters.len(), 2);
                 assert!(reopened.chapters[0].markdown.contains("assets/1.svg"));
                 assert!(reopened.directory.join("assets/1.svg").is_file());
@@ -372,6 +509,12 @@ mod tests {
 
                 library.delete(&expected_id).await.unwrap();
                 assert!(library.get(&expected_id).await.is_err());
+                assert!(
+                    library
+                        .save_book_summary(&expected_id, &sources, summary.into())
+                        .await
+                        .is_err()
+                );
                 assert!(!first.directory.exists());
                 assert!(
                     library
