@@ -102,9 +102,6 @@
             {#if book.text_characters}
               <span>约 {book.text_characters.toLocaleString("zh-CN")} 字</span>
             {/if}
-            {#if book.ai_chapter_plan != null}
-              <span>{book.ai_chapter_plan ? "AI 已选定章节" : "按原书目录切分"}</span>
-            {/if}
           </div>
         </div>
         <div class="flex flex-wrap items-center gap-1.5">
@@ -113,7 +110,6 @@
               variant="outline"
               size="sm"
               disabled={busy}
-              aria-describedby="gemini-details"
               onclick={() => onAnalyze(book)}
             >
               <Sparkles data-icon="inline-start" aria-hidden="true" />
@@ -135,18 +131,6 @@
           {/if}
         </div>
       </div>
-
-      {#if canSummarize}
-        <p id="gemini-details" class="mt-1.5 text-xs text-muted-foreground">
-          生成简介时，书名、作者和正文各章的摘要会发送给 Gemini。
-        </p>
-      {:else if analyzedCount < book.chapters.length}
-        <p id="gemini-details" class="mt-1.5 text-xs text-muted-foreground">
-          提炼时会将书名、作者和待处理章节的文本发送给 Gemini，之后根据章节摘要生成简介。
-        </p>
-      {:else}
-        <p class="mt-1.5 text-xs text-muted-foreground">全部章节已分析</p>
-      {/if}
     </div>
 
     <!-- svelte-ignore a11y_no_noninteractive_tabindex (The independent reader must be keyboard-scrollable.) -->

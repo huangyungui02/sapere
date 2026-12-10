@@ -66,16 +66,12 @@
             variant="outline"
             size="sm"
             disabled={loading}
-            aria-describedby="podcast-transcribe-note"
             onclick={onTranscribe}
           >
             <Sparkles data-icon="inline-start" aria-hidden="true" />
             {episode.transcript ? "重新转录" : "转录播客"}
           </Button>
         </div>
-        <p id="podcast-transcribe-note" class="text-xs text-muted-foreground">
-          转录时会将音频无损分段并发送给 Gemini 3 Flash 生成逐字稿，临时音频在转录后自动释放。
-        </p>
       </header>
 
       {#if episode.audio_url}
