@@ -1,18 +1,7 @@
-<script module lang="ts">
-  export type PodcastItem = {
-    episode_id: string;
-    title: string;
-    author: string | null;
-    show_title: string | null;
-    description: string | null;
-    audio_url: string | null;
-    transcript: string | null;
-  };
-</script>
-
 <script lang="ts">
   import { Check, Copy, FileText, Sparkles } from "@lucide/svelte";
   import { Button } from "#lib/components/ui/button/index.js";
+  import type { PodcastItem } from "#lib/types.js";
 
   let {
     episode,

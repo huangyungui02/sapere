@@ -1,0 +1,120 @@
+<script lang="ts">
+  import { BookOpen, LibraryBig, Podcast, Settings } from "@lucide/svelte";
+  import { Button } from "#lib/components/ui/button/index.js";
+  import type { Book, PodcastItem, SettingsView } from "#lib/types.js";
+
+  let {
+    books,
+    podcasts,
+    activeBookId,
+    activePodcastId,
+    settings,
+    busy,
+    onSelectBook,
+    onSelectPodcast,
+    onOpenSettings,
+  }: {
+    books: Book[];
+    podcasts: PodcastItem[];
+    activeBookId: string | null;
+    activePodcastId: string | null;
+    settings: SettingsView | null;
+    busy: boolean;
+    onSelectBook: (bookId: string) => void;
+    onSelectPodcast: (episodeId: string) => void;
+    onOpenSettings: () => void;
+  } = $props();
+
+  const hasGeminiKey = $derived(
+    Boolean(settings?.has_saved_gemini_api_key || settings?.has_env_gemini_api_key),
+  );
+</script>
+
+<aside
+  class="hidden min-h-0 min-w-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground md:flex"
+  aria-labelledby="library-title"
+>
+  <div class="flex h-14 shrink-0 items-center justify-between px-4">
+    <h2 id="library-title" class="flex items-center gap-2 text-sm font-semibold">
+      <LibraryBig size={15} aria-hidden="true" class="text-muted-foreground" />
+      书库
+    </h2>
+    {#if books.length || podcasts.length}
+      <span class="text-xs tabular-nums text-muted-foreground">
+        {books.length + podcasts.length} 项
+      </span>
+    {/if}
+  </div>
+
+  <nav class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2.5 pb-3" aria-label="书库">
+    {#if books.length}
+      <ul class="flex flex-col gap-1">
+        {#each books as book (book.book_id)}
+          <li>
+            <Button
+              variant={activeBookId === book.book_id ? "secondary" : "ghost"}
+              class="h-auto w-full items-start justify-start gap-2.5 py-2.5 text-left whitespace-normal"
+              aria-current={activeBookId === book.book_id ? "true" : undefined}
+              title={book.title}
+              disabled={busy}
+              onclick={() => onSelectBook(book.book_id)}
+            >
+              <BookOpen class="mt-0.5 text-muted-foreground" data-icon="inline-start" aria-hidden="true" />
+              <span class="min-w-0 flex-1">
+                <span class="line-clamp-2 wrap-anywhere">{book.title}</span>
+                {#if book.authors.length}
+                  <span class="mt-0.5 block truncate text-xs font-normal text-muted-foreground">{book.authors.join("、")}</span>
+                {/if}
+              </span>
+            </Button>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+
+    {#if podcasts.length}
+      <h3 class="px-2.5 pt-3 pb-1.5 text-xs font-medium text-muted-foreground">播客</h3>
+      <ul class="flex flex-col gap-1">
+        {#each podcasts as episode (episode.episode_id)}
+          <li>
+            <Button
+              variant={activePodcastId === episode.episode_id ? "secondary" : "ghost"}
+              class="h-auto w-full items-start justify-start gap-2.5 py-2.5 text-left whitespace-normal"
+              aria-current={activePodcastId === episode.episode_id ? "true" : undefined}
+              title={episode.title}
+              disabled={busy}
+              onclick={() => onSelectPodcast(episode.episode_id)}
+            >
+              <Podcast class="mt-0.5 text-muted-foreground" data-icon="inline-start" aria-hidden="true" />
+              <span class="min-w-0 flex-1">
+                <span class="line-clamp-2 wrap-anywhere">{episode.title}</span>
+                {#if episode.author || episode.show_title}
+                  <span class="mt-0.5 block truncate text-xs font-normal text-muted-foreground">
+                    {episode.author || episode.show_title}
+                  </span>
+                {/if}
+              </span>
+            </Button>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+  </nav>
+
+  <div class="shrink-0 border-t border-sidebar-border p-2.5">
+    <Button
+      variant="ghost"
+      size="sm"
+      class="w-full justify-between text-muted-foreground hover:text-foreground"
+      onclick={onOpenSettings}
+    >
+      <span class="flex items-center gap-2">
+        <Settings size={15} aria-hidden="true" />
+        设置
+      </span>
+      <span class="text-xs font-normal text-muted-foreground">
+        {hasGeminiKey ? "Gemini 已配置" : "未配置"}
+      </span>
+    </Button>
+  </div>
+</aside>
