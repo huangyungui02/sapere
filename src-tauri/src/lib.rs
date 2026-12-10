@@ -3,11 +3,15 @@ mod chapters;
 mod epub_toc;
 
 mod library;
+mod podcast_audio;
+mod xiaoyuzhou;
 
-use library::{Book, BookPreview, Library};
+use library::{Book, BookPreview, Library, Podcast};
+use podcast_audio::PodcastAudio;
+use serde::Serialize;
 use tauri::{
     Manager, State,
-    ipc::{InvokeBody, Request},
+    ipc::{Channel, InvokeBody, Request},
 };
 
 #[tauri::command]
@@ -24,6 +28,69 @@ async fn import_epub(
 #[tauri::command]
 async fn list_books(library: State<'_, Library>) -> Result<Vec<Book>, String> {
     library.list().await
+}
+
+#[derive(Clone, Serialize)]
+struct PodcastProgress {
+    bytes: u64,
+    total: Option<u64>,
+}
+
+#[derive(Serialize)]
+struct PodcastPreview {
+    #[serde(flatten)]
+    podcast: Podcast,
+    audio_url: String,
+}
+
+#[tauri::command]
+async fn list_podcasts(library: State<'_, Library>) -> Result<Vec<Podcast>, String> {
+    library.list_podcasts().await
+}
+
+#[tauri::command]
+async fn import_podcast(
+    url: String,
+    progress: Channel<PodcastProgress>,
+    library: State<'_, Library>,
+    audio: State<'_, PodcastAudio>,
+) -> Result<PodcastPreview, String> {
+    prepare_podcast(&url, progress, &library, &audio).await
+}
+
+#[tauri::command]
+async fn open_podcast(
+    episode_id: String,
+    progress: Channel<PodcastProgress>,
+    library: State<'_, Library>,
+    audio: State<'_, PodcastAudio>,
+) -> Result<PodcastPreview, String> {
+    library
+        .find_podcast(&episode_id)
+        .await?
+        .ok_or("书库中没有这期播客。")?;
+    prepare_podcast(
+        &xiaoyuzhou::source_url(&episode_id),
+        progress,
+        &library,
+        &audio,
+    )
+    .await
+}
+
+async fn prepare_podcast(
+    url: &str,
+    progress: Channel<PodcastProgress>,
+    library: &Library,
+    audio: &PodcastAudio,
+) -> Result<PodcastPreview, String> {
+    let podcast = library
+        .cache_podcast(url, &audio.directory, |bytes, total| {
+            let _ = progress.send(PodcastProgress { bytes, total });
+        })
+        .await?;
+    let audio_url = audio.url(&podcast.audio_filename()).await?;
+    Ok(PodcastPreview { podcast, audio_url })
 }
 
 #[tauri::command]
@@ -110,6 +177,12 @@ pub fn run() {
             };
             app.asset_protocol_scope()
                 .allow_directory(path.join("books"), true)?;
+            let cache_root = if dev {
+                path.clone()
+            } else {
+                app.path().app_cache_dir()?
+            };
+            app.manage(PodcastAudio::new(cache_root.join("podcast-audio")));
             let open = tauri::async_runtime::spawn(async move { Library::open(&path, dev).await });
             let library = tauri::async_runtime::block_on(open)?.map_err(std::io::Error::other)?;
             app.manage(library);
@@ -117,6 +190,9 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             import_epub,
+            import_podcast,
+            list_podcasts,
+            open_podcast,
             list_books,
             open_book,
             analyze_chapter,

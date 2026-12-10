@@ -20,6 +20,7 @@ use tauri::async_runtime::Mutex;
 use crate::{
     chapter_analysis::{self, ChapterAnalysis, ChapterSummary, ImportPlan},
     chapters::{self, Chapter},
+    xiaoyuzhou,
 };
 
 pub struct Library {
@@ -27,6 +28,7 @@ pub struct Library {
     books: PathBuf,
     access: Mutex<()>,
     analysis_locks: Mutex<HashMap<(String, Option<u32>), Weak<Mutex<()>>>>,
+    podcast_import: Mutex<()>,
 }
 
 #[derive(Clone, Serialize, SurrealValue)]
@@ -46,6 +48,24 @@ pub struct BookPreview {
     book: Book,
     directory: PathBuf,
     chapters: Vec<Chapter>,
+}
+
+#[derive(Clone, Serialize, SurrealValue)]
+#[surreal(crate = "surrealdb::types")]
+pub(crate) struct Podcast {
+    episode_id: String,
+    title: String,
+    author: Option<String>,
+    show_title: Option<String>,
+    description: Option<String>,
+    #[serde(skip)]
+    audio_extension: String,
+}
+
+impl Podcast {
+    pub fn audio_filename(&self) -> String {
+        format!("{}.{}", self.episode_id, self.audio_extension)
+    }
 }
 
 #[derive(SurrealValue)]
@@ -97,6 +117,7 @@ impl Library {
         db.query(
             "DEFINE TABLE IF NOT EXISTS book;
              DEFINE TABLE IF NOT EXISTS chapter;
+             DEFINE TABLE IF NOT EXISTS podcast;
              DEFINE INDEX IF NOT EXISTS chapter_book ON chapter FIELDS book_id;",
         )
         .await
@@ -107,6 +128,7 @@ impl Library {
             books: root.join("books"),
             access: Mutex::new(()),
             analysis_locks: Mutex::new(HashMap::new()),
+            podcast_import: Mutex::new(()),
         })
     }
 
@@ -117,6 +139,63 @@ impl Library {
             .await
             .and_then(|mut response| response.take(0))
             .map_err(database_error)
+    }
+
+    pub async fn list_podcasts(&self) -> Result<Vec<Podcast>, String> {
+        self.db
+            .query("SELECT * FROM podcast ORDER BY title, episode_id;")
+            .await
+            .and_then(|mut response| response.take(0))
+            .map_err(database_error)
+    }
+
+    pub async fn find_podcast(&self, episode_id: &str) -> Result<Option<Podcast>, String> {
+        if !xiaoyuzhou::is_episode_id(episode_id) {
+            return Err("无效的小宇宙单集 ID。".into());
+        }
+        self.db
+            .select(RecordId::new("podcast", episode_id.to_owned()))
+            .await
+            .map_err(database_error)
+    }
+
+    pub async fn cache_podcast(
+        &self,
+        input: &str,
+        cache: &Path,
+        report: impl FnMut(u64, Option<u64>),
+    ) -> Result<Podcast, String> {
+        let url = xiaoyuzhou::episode_url(input)?;
+        let episode_id = url.path().trim_start_matches("/episode/").to_owned();
+        let _import = self.podcast_import.lock().await;
+        if let Some(podcast) = self.find_podcast(&episode_id).await?
+            && cached_audio_exists(cache, &podcast).await
+        {
+            return Ok(podcast);
+        }
+
+        let client = xiaoyuzhou::podcast_client()?;
+        let episode = xiaoyuzhou::fetch_episode(&client, url).await?;
+        let audio_extension = episode.audio_extension().to_owned();
+        let filename = format!("{episode_id}.{audio_extension}");
+        tokio::fs::create_dir_all(cache)
+            .await
+            .map_err(|error| format!("无法创建播客缓存目录：{error}"))?;
+        xiaoyuzhou::download_audio(&client, &episode, &cache.join(filename), report).await?;
+        let podcast = Podcast {
+            episode_id: episode_id.clone(),
+            title: episode.title,
+            author: episode.author,
+            show_title: episode.show_title,
+            description: episode.description,
+            audio_extension,
+        };
+        self.db
+            .upsert(RecordId::new("podcast", episode_id))
+            .content(podcast)
+            .await
+            .map_err(database_error)?
+            .ok_or_else(|| "无法保存播客单集。".to_owned())
     }
 
     pub async fn import<F>(
@@ -398,6 +477,12 @@ impl Library {
             chapters,
         })
     }
+}
+
+async fn cached_audio_exists(cache: &Path, podcast: &Podcast) -> bool {
+    tokio::fs::metadata(cache.join(podcast.audio_filename()))
+        .await
+        .is_ok_and(|entry| entry.is_file() && entry.len() > 0)
 }
 
 fn validate_id(id: &str) -> Result<(), String> {

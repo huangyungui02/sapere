@@ -1,8 +1,10 @@
 <script lang="ts">
-  import { invoke, isTauri } from "@tauri-apps/api/core";
+  import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
   import { onMount } from "svelte";
-  import { BookOpen, BookOpenText, CodeXml, LibraryBig, List, Plus, Sparkles, Trash2 } from "@lucide/svelte";
+  import { BookOpen, BookOpenText, CodeXml, LibraryBig, List, Plus, Podcast, Sparkles, Trash2 } from "@lucide/svelte";
+  import PodcastEpisode, { type PodcastItem, type PodcastPreview } from "#lib/components/podcast-episode.svelte";
   import { Button } from "#lib/components/ui/button/index.js";
+  import { Input } from "#lib/components/ui/input/index.js";
   import { renderMarkdown } from "#lib/markdown.js";
 
   type ChapterAnalysis = { is_substantive: boolean; points: string[]; summary: string };
@@ -17,12 +19,16 @@
   };
 
   let books = $state.raw<Book[]>([]);
+  let podcasts = $state.raw<PodcastItem[]>([]);
   let preview = $state.raw<Preview | null>(null);
+  let podcast = $state.raw<PodcastPreview | null>(null);
   let selected = $state<number | null>(null);
   let showSource = $state(false);
   let pending = $state<string | null>(null);
   let confirmDelete = $state(false);
   let notice = $state("");
+  let showPodcastAudio = $state(false);
+  let podcastUrl = $state("");
   let epubPicker: HTMLInputElement;
   let reader = $state<HTMLElement>();
 
@@ -42,11 +48,58 @@
   );
 
   onMount(() => {
-    if (isTauri()) void run("正在打开书库…", refreshBooks);
+    if (isTauri()) {
+      void run("正在打开书库…", async () => {
+        await Promise.all([refreshBooks(), refreshPodcasts()]);
+      });
+    }
   });
 
   async function refreshBooks() {
     books = await invoke<Book[]>("list_books");
+  }
+
+  async function refreshPodcasts() {
+    podcasts = await invoke<PodcastItem[]>("list_podcasts");
+  }
+
+  async function importPodcast(event: SubmitEvent) {
+    event.preventDefault();
+    const url = podcastUrl.trim();
+    if (!url || pending !== null) return;
+    if (!isTauri()) {
+      notice = "请在 Sapere 桌面应用中添加播客。";
+      return;
+    }
+    await loadPodcast({ url });
+  }
+
+  async function loadPodcast(source: { url: string } | { episodeId: string }) {
+    const importing = "url" in source;
+    await run(importing ? "正在读取小宇宙单集…" : "正在打开播客…", async () => {
+      if ("episodeId" in source && source.episodeId !== podcast?.episode_id) {
+        const entry = podcasts.find((item) => item.episode_id === source.episodeId);
+        if (entry) showPodcast({ ...entry, audio_url: null });
+      }
+      const progress = new Channel<{ bytes: number; total: number | null }>(({ bytes, total }) => {
+        const downloaded = (bytes / 1_000_000).toFixed(1);
+        const size = total ? `${downloaded} / ${(total / 1_000_000).toFixed(1)} MB` : `${downloaded} MB`;
+        pending = `正在缓存播客音频… ${size}`;
+      });
+      const command = importing ? "import_podcast" : "open_podcast";
+      showPodcast(await invoke<PodcastPreview>(command, { ...source, progress }));
+      if (importing) {
+        showPodcastAudio = false;
+        podcastUrl = "";
+        await refreshPodcasts();
+      }
+    });
+  }
+
+  function showPodcast(episode: PodcastPreview) {
+    podcast = episode;
+    preview = null;
+    confirmDelete = false;
   }
 
   async function chooseEpub(event: Event) {
@@ -71,6 +124,7 @@
   }
 
   function showBook(book: Preview) {
+    podcast = null;
     preview = book;
     selectChapter(book.summary || book.chapters.some((item) => item.analysis?.points.length) ? null : 0);
     confirmDelete = false;
@@ -85,12 +139,15 @@
     reader?.scrollTo(0, 0);
   }
 
-  function selectBook(event: Event) {
+  function selectLibraryItem(event: Event) {
     const picker = event.currentTarget as HTMLSelectElement;
-    const bookId = picker.value;
-    picker.value = preview?.book_id ?? "";
-    if (bookId) void openBook(bookId);
+    const [kind, id] = picker.value.split(":");
+    picker.value = librarySelection;
+    if (kind === "book") void openBook(id);
+    if (kind === "podcast") void loadPodcast({ episodeId: id });
   }
+
+  const librarySelection = $derived(preview ? `book:${preview.book_id}` : podcast ? `podcast:${podcast.episode_id}` : "");
 
   async function openBook(bookId: string) {
     await run("", async () => {
@@ -174,7 +231,7 @@
 {/snippet}
 
 <svelte:head>
-  <title>Sapere · EPUB 章节预览</title>
+  <title>Sapere</title>
 </svelte:head>
 
 <main class="flex h-dvh min-w-0 flex-col overflow-hidden bg-background">
@@ -193,11 +250,40 @@
       disabled={!!pending}
       onchange={chooseEpub}
     />
-    <Button size="sm" disabled={!!pending} onclick={() => pending === null && epubPicker.click()}>
-      <Plus data-icon="inline-start" aria-hidden="true" />
-      导入 EPUB
-    </Button>
+    <div class="flex items-center gap-2">
+      <Button size="sm" disabled={!!pending} onclick={() => pending === null && epubPicker.click()}>
+        <Plus data-icon="inline-start" aria-hidden="true" />
+        导入 EPUB
+      </Button>
+      <Button
+        variant="outline"
+        size="sm"
+        aria-controls="podcast-audio"
+        aria-expanded={showPodcastAudio}
+        onclick={() => (showPodcastAudio = !showPodcastAudio)}
+      >
+        <Podcast data-icon="inline-start" aria-hidden="true" />
+        添加播客
+      </Button>
+    </div>
   </header>
+
+  <section id="podcast-audio" aria-labelledby="podcast-link-label" hidden={!showPodcastAudio} class="shrink-0 border-b px-4 py-3 sm:px-6">
+    <form onsubmit={importPodcast} class="flex max-w-2xl flex-col gap-2">
+      <label id="podcast-link-label" for="podcast-link" class="text-sm font-medium">小宇宙单集链接</label>
+      <div class="flex items-center gap-2">
+        <Input
+          id="podcast-link"
+          type="url"
+          placeholder="https://www.xiaoyuzhoufm.com/episode/…"
+          bind:value={podcastUrl}
+          disabled={!!pending}
+          required
+        />
+        <Button type="submit" disabled={!!pending || !podcastUrl.trim()}>添加到书库</Button>
+      </div>
+    </form>
+  </section>
 
   {#if pending || notice}
     <div class="max-h-20 shrink-0 overflow-auto border-b bg-muted/40 px-4 py-2 text-sm sm:px-6">
@@ -221,30 +307,57 @@
           <span class="text-xs tabular-nums text-muted-foreground">{books.length} 本</span>
         {/if}
       </div>
-      {#if books.length}
+      {#if books.length || podcasts.length}
         <nav class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2.5 pb-3" aria-label="书库">
-          <ul class="flex flex-col gap-1">
-            {#each books as book (book.book_id)}
-              <li>
-                <Button
-                  variant={preview?.book_id === book.book_id ? "secondary" : "ghost"}
-                  class="h-auto w-full items-start justify-start gap-2.5 py-2.5 text-left whitespace-normal"
-                  aria-current={preview?.book_id === book.book_id ? "true" : undefined}
-                  title={book.title}
-                  disabled={!!pending}
-                  onclick={() => openBook(book.book_id)}
-                >
-                  <BookOpen class="mt-0.5 text-muted-foreground" data-icon="inline-start" aria-hidden="true" />
-                  <span class="min-w-0 flex-1">
-                    <span class="line-clamp-2 wrap-anywhere">{book.title}</span>
-                    {#if book.authors.length}
-                      <span class="mt-0.5 block truncate text-xs font-normal text-muted-foreground">{book.authors.join("、")}</span>
-                    {/if}
-                  </span>
-                </Button>
-              </li>
-            {/each}
-          </ul>
+          {#if books.length}
+            <ul class="flex flex-col gap-1">
+              {#each books as book (book.book_id)}
+                <li>
+                  <Button
+                    variant={preview?.book_id === book.book_id ? "secondary" : "ghost"}
+                    class="h-auto w-full items-start justify-start gap-2.5 py-2.5 text-left whitespace-normal"
+                    aria-current={preview?.book_id === book.book_id ? "true" : undefined}
+                    title={book.title}
+                    disabled={!!pending}
+                    onclick={() => openBook(book.book_id)}
+                  >
+                    <BookOpen class="mt-0.5 text-muted-foreground" data-icon="inline-start" aria-hidden="true" />
+                    <span class="min-w-0 flex-1">
+                      <span class="line-clamp-2 wrap-anywhere">{book.title}</span>
+                      {#if book.authors.length}
+                        <span class="mt-0.5 block truncate text-xs font-normal text-muted-foreground">{book.authors.join("、")}</span>
+                      {/if}
+                    </span>
+                  </Button>
+                </li>
+              {/each}
+            </ul>
+          {/if}
+          {#if podcasts.length}
+            <h3 class="px-2.5 pt-2 pb-1.5 text-xs font-medium text-muted-foreground">播客</h3>
+            <ul class="flex flex-col gap-1">
+              {#each podcasts as episode (episode.episode_id)}
+                <li>
+                  <Button
+                    variant={podcast?.episode_id === episode.episode_id ? "secondary" : "ghost"}
+                    class="h-auto w-full items-start justify-start gap-2.5 py-2.5 text-left whitespace-normal"
+                    aria-current={podcast?.episode_id === episode.episode_id ? "true" : undefined}
+                    title={episode.title}
+                    disabled={!!pending}
+                    onclick={() => loadPodcast({ episodeId: episode.episode_id })}
+                  >
+                    <Podcast class="mt-0.5 text-muted-foreground" data-icon="inline-start" aria-hidden="true" />
+                    <span class="min-w-0 flex-1">
+                      <span class="line-clamp-2 wrap-anywhere">{episode.title}</span>
+                      {#if episode.author || episode.show_title}
+                        <span class="mt-0.5 block truncate text-xs font-normal text-muted-foreground">{episode.author || episode.show_title}</span>
+                      {/if}
+                    </span>
+                  </Button>
+                </li>
+              {/each}
+            </ul>
+          {/if}
         </nav>
       {/if}
     </aside>
@@ -290,21 +403,32 @@
     {/if}
 
     <div class={["flex min-h-0 min-w-0 flex-col overflow-hidden", !preview && "lg:col-span-2"]}>
-      {#if books.length || preview}
+      {#if books.length || podcasts.length || preview}
         <div class={["flex shrink-0 gap-2.5 border-b bg-muted/35 px-4 py-2 sm:px-6 lg:hidden", !preview && "md:hidden"]}>
-          {#if books.length}
+          {#if books.length || podcasts.length}
             <label class="flex min-w-0 flex-1 items-center gap-2 md:hidden">
               <span class="shrink-0 text-xs font-medium text-muted-foreground">书库</span>
               <select
                 class="h-8 min-w-0 flex-1 truncate rounded-md border border-input bg-background px-2 text-sm focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50"
-                value={preview?.book_id ?? ""}
+                value={librarySelection}
                 disabled={!!pending}
-                onchange={selectBook}
+                onchange={selectLibraryItem}
               >
-                <option value="" disabled>选择书籍</option>
-                {#each books as book (book.book_id)}
-                  <option value={book.book_id}>{book.title}</option>
-                {/each}
+                <option value="" disabled>选择书籍或播客</option>
+                {#if books.length}
+                  <optgroup label="书籍">
+                    {#each books as book (book.book_id)}
+                      <option value={`book:${book.book_id}`}>{book.title}</option>
+                    {/each}
+                  </optgroup>
+                {/if}
+                {#if podcasts.length}
+                  <optgroup label="播客">
+                    {#each podcasts as episode (episode.episode_id)}
+                      <option value={`podcast:${episode.episode_id}`}>{episode.title}</option>
+                    {/each}
+                  </optgroup>
+                {/if}
               </select>
             </label>
           {/if}
@@ -475,15 +599,19 @@
             {/if}
           </div>
         </section>
+      {:else if podcast}
+        {#key podcast.episode_id}
+          <PodcastEpisode episode={podcast} loading={!!pending} />
+        {/key}
       {:else}
         <div class="grid min-h-0 flex-1 place-items-center overflow-auto p-6 text-center">
           <div class="max-w-xs">
             <span class="mx-auto mb-4 grid size-12 place-items-center rounded-xl border bg-muted/50 text-muted-foreground">
               <BookOpenText size={22} aria-hidden="true" />
             </span>
-            <h2 class="text-lg font-semibold">{books.length ? "打开一本书" : "书库为空"}</h2>
+            <h2 class="text-lg font-semibold">{books.length || podcasts.length ? "打开书库条目" : "书库为空"}</h2>
             <p class="mt-1.5 text-sm text-muted-foreground">
-              {books.length ? "从书库选一本书开始阅读。" : "导入 EPUB 开始阅读。"}
+              {books.length || podcasts.length ? "选择一本书或一期播客。" : "导入 EPUB 或添加播客。"}
             </p>
           </div>
         </div>
