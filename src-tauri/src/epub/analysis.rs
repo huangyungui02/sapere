@@ -23,9 +23,12 @@ pub struct ImportPlan {
     pub chapter_ids: Vec<usize>,
 }
 
-pub async fn plan_import(input: serde_json::Value) -> Result<ImportPlan, String> {
+pub async fn plan_import(
+    api_key: String,
+    input: serde_json::Value,
+) -> Result<ImportPlan, String> {
     // Chapter planning is optional for an offline import and should not hold it up for long.
-    generate(input, IMPORT_INSTRUCTIONS, Duration::from_secs(30))
+    generate(api_key, input, IMPORT_INSTRUCTIONS, Duration::from_secs(30))
         .await
         .map_err(|error| {
             if error == "Gemini 请求超时。" {
@@ -46,6 +49,7 @@ pub struct ChapterAnalysis {
 }
 
 pub async fn analyze(
+    api_key: String,
     book_title: &str,
     authors: &[String],
     title: &str,
@@ -58,7 +62,7 @@ pub async fn analyze(
         "markdown": markdown,
     });
     let mut analysis: ChapterAnalysis =
-        generate(input, CHAPTER_INSTRUCTIONS, Duration::from_secs(120)).await?;
+        generate(api_key, input, CHAPTER_INSTRUCTIONS, Duration::from_secs(120)).await?;
     if !analysis.is_substantive {
         analysis.points.clear();
         analysis.summary.clear();
@@ -89,6 +93,7 @@ struct BookSummary {
 }
 
 pub async fn summarize_book(
+    api_key: String,
     title: &str,
     authors: &[String],
     chapters: &[ChapterSummary<'_>],
@@ -96,7 +101,7 @@ pub async fn summarize_book(
     let input =
         serde_json::json!({ "book_title": title, "authors": authors, "chapters": chapters });
     let result: BookSummary =
-        generate(input, BOOK_INSTRUCTIONS, Duration::from_secs(120)).await?;
+        generate(api_key, input, BOOK_INSTRUCTIONS, Duration::from_secs(120)).await?;
     let summary = result.summary.trim();
     if summary.is_empty() {
         return Err("Gemini 返回了空的简介。".into());
@@ -105,11 +110,12 @@ pub async fn summarize_book(
 }
 
 async fn generate<T: DeserializeOwned + JsonSchema>(
+    api_key: String,
     input: serde_json::Value,
     instructions: &str,
     timeout: Duration,
 ) -> Result<T, String> {
-    let client = GeminiClient::from_env()?;
+    let client = GeminiClient::new(api_key)?;
     client
         .generate_json(
             MODEL,

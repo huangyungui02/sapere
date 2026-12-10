@@ -180,7 +180,9 @@ impl Library {
             return Ok(analysis);
         }
 
+        let api_key = self.resolve_gemini_api_key().await?;
         let analysis = analysis::analyze(
+            api_key,
             &book.title,
             &book.authors,
             &chapter.title,
@@ -224,7 +226,9 @@ impl Library {
             return Err("这本书没有可用于生成简介的章节摘要。".into());
         }
 
-        let summary = analysis::summarize_book(&book.title, &book.authors, &chapters).await?;
+        let api_key = self.resolve_gemini_api_key().await?;
+        let summary =
+            analysis::summarize_book(api_key, &book.title, &book.authors, &chapters).await?;
         self.save_book_summary(book_id, &sources, summary).await
     }
 

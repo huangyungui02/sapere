@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
   import { onMount } from "svelte";
-  import { BookOpen, BookOpenText, CodeXml, LibraryBig, List, Plus, Podcast, Sparkles, Trash2 } from "@lucide/svelte";
+  import { BookOpen, BookOpenText, CodeXml, Eye, EyeOff, LibraryBig, List, Plus, Podcast, Settings, Sparkles, Trash2 } from "@lucide/svelte";
   import PodcastEpisode, { type PodcastItem } from "#lib/components/podcast-episode.svelte";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
@@ -22,9 +22,15 @@
     | { stage: "downloading"; bytes: number; total: number | null }
     | { stage: "splitting"; chunks: number }
     | { stage: "transcribing"; completed: number; total: number };
+  type SettingsView = {
+    has_saved_gemini_api_key: boolean;
+    masked_gemini_api_key: string | null;
+    has_env_gemini_api_key: boolean;
+  };
 
   let books = $state.raw<Book[]>([]);
   let podcasts = $state.raw<PodcastItem[]>([]);
+  let settings = $state.raw<SettingsView | null>(null);
   let preview = $state.raw<Preview | null>(null);
   let podcast = $state.raw<PodcastItem | null>(null);
   let selected = $state<number | null>(null);
@@ -34,6 +40,10 @@
   let notice = $state("");
   let showPodcastAudio = $state(false);
   let podcastUrl = $state("");
+  let showSettings = $state(false);
+  let geminiApiKeyInput = $state("");
+  let showApiKey = $state(false);
+  let settingsSavedNote = $state("");
   let epubPicker: HTMLInputElement;
   let reader = $state<HTMLElement>();
 
@@ -55,7 +65,7 @@
   onMount(() => {
     if (isTauri()) {
       void run("正在打开书库…", async () => {
-        await Promise.all([refreshBooks(), refreshPodcasts()]);
+        await Promise.all([refreshBooks(), refreshPodcasts(), refreshSettings()]);
       });
     }
   });
@@ -66,6 +76,39 @@
 
   async function refreshPodcasts() {
     podcasts = await invoke<PodcastItem[]>("list_podcasts");
+  }
+
+  async function refreshSettings() {
+    settings = await invoke<SettingsView>("get_settings");
+  }
+
+  async function saveApiKey(event: SubmitEvent) {
+    event.preventDefault();
+    const key = geminiApiKeyInput.trim();
+    if (!key || pending !== null) return;
+    if (!isTauri()) {
+      notice = "请在 Sapere 桌面应用中修改设置。";
+      return;
+    }
+    await run("正在保存设置…", async () => {
+      settings = await invoke<SettingsView>("save_gemini_api_key", { apiKey: key });
+      geminiApiKeyInput = "";
+      showApiKey = false;
+      settingsSavedNote = "已保存 Gemini API Key。";
+    });
+  }
+
+  async function clearApiKey() {
+    if (pending !== null) return;
+    if (!isTauri()) {
+      notice = "请在 Sapere 桌面应用中修改设置。";
+      return;
+    }
+    await run("正在清除已保存的 API Key…", async () => {
+      settings = await invoke<SettingsView>("save_gemini_api_key", { apiKey: "" });
+      geminiApiKeyInput = "";
+      settingsSavedNote = "已清除已保存的 Gemini API Key。";
+    });
   }
 
   async function importPodcast(event: SubmitEvent) {
@@ -278,10 +321,29 @@
         size="sm"
         aria-controls="podcast-audio"
         aria-expanded={showPodcastAudio}
-        onclick={() => (showPodcastAudio = !showPodcastAudio)}
+        onclick={() => {
+          showPodcastAudio = !showPodcastAudio;
+          if (showPodcastAudio) showSettings = false;
+        }}
       >
         <Podcast data-icon="inline-start" aria-hidden="true" />
         添加播客
+      </Button>
+      <Button
+        variant="outline"
+        size="sm"
+        aria-controls="app-settings"
+        aria-expanded={showSettings}
+        onclick={() => {
+          showSettings = !showSettings;
+          if (showSettings) {
+            showPodcastAudio = false;
+            settingsSavedNote = "";
+          }
+        }}
+      >
+        <Settings data-icon="inline-start" aria-hidden="true" />
+        设置
       </Button>
     </div>
   </header>
@@ -300,6 +362,57 @@
         />
         <Button type="submit" disabled={!!pending || !podcastUrl.trim()}>添加到书库</Button>
       </div>
+    </form>
+  </section>
+
+  <section id="app-settings" aria-labelledby="gemini-key-label" hidden={!showSettings} class="shrink-0 border-b px-4 py-3 sm:px-6">
+    <form onsubmit={saveApiKey} class="flex max-w-2xl flex-col gap-2">
+      <div class="flex flex-wrap items-baseline justify-between gap-2">
+        <label id="gemini-key-label" for="gemini-api-key" class="text-sm font-medium">Gemini API Key</label>
+        <span class="text-xs text-muted-foreground">
+          {#if settings?.has_saved_gemini_api_key}
+            已保存：{settings.masked_gemini_api_key}（优先于环境变量）
+          {:else if settings?.has_env_gemini_api_key}
+            当前使用环境变量 GEMINI_API_KEY
+          {:else}
+            尚未配置（用于 AI 选章、章节提炼与播客转录）
+          {/if}
+        </span>
+      </div>
+      <div class="flex items-center gap-2">
+        <div class="relative min-w-0 flex-1">
+          <Input
+            id="gemini-api-key"
+            type={showApiKey ? "text" : "password"}
+            placeholder={settings?.has_saved_gemini_api_key ? "输入新的 Gemini API Key 以覆盖…" : "输入 Gemini API Key（AIza…）"}
+            bind:value={geminiApiKeyInput}
+            disabled={!!pending}
+            autocomplete="off"
+            class="pr-9"
+          />
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label={showApiKey ? "隐藏 API Key" : "显示 API Key"}
+            class="absolute top-1/2 right-1 -translate-y-1/2"
+            onclick={() => (showApiKey = !showApiKey)}
+          >
+            {#if showApiKey}
+              <EyeOff size={15} aria-hidden="true" />
+            {:else}
+              <Eye size={15} aria-hidden="true" />
+            {/if}
+          </Button>
+        </div>
+        <Button type="submit" disabled={!!pending || !geminiApiKeyInput.trim()}>保存</Button>
+        {#if settings?.has_saved_gemini_api_key}
+          <Button type="button" variant="outline" disabled={!!pending} onclick={clearApiKey}>清除</Button>
+        {/if}
+      </div>
+      {#if settingsSavedNote}
+        <p role="status" class="text-xs text-muted-foreground">{settingsSavedNote}</p>
+      {/if}
     </form>
   </section>
 

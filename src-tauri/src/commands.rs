@@ -6,7 +6,7 @@ use tauri::{
 };
 
 use crate::{
-    database::{Book, BookPreview, Library, Podcast},
+    database::{Book, BookPreview, Library, Podcast, SettingsView},
     epub::{analysis, chapters},
     podcast::transcribe::TranscribeProgress,
 };
@@ -17,7 +17,26 @@ pub(crate) async fn import_epub(
     library: State<'_, Library>,
 ) -> Result<BookPreview, String> {
     let (bytes, filename) = read_epub_request(request)?;
-    library.import(bytes, filename, analysis::plan_import).await
+    let api_key = library.resolve_gemini_api_key().await.ok();
+    library
+        .import(bytes, filename, |directory| async move {
+            let api_key = api_key.ok_or_else(|| "offline".to_owned())?;
+            analysis::plan_import(api_key, directory).await
+        })
+        .await
+}
+
+#[tauri::command]
+pub(crate) async fn get_settings(library: State<'_, Library>) -> Result<SettingsView, String> {
+    library.get_settings().await
+}
+
+#[tauri::command]
+pub(crate) async fn save_gemini_api_key(
+    api_key: String,
+    library: State<'_, Library>,
+) -> Result<SettingsView, String> {
+    library.save_gemini_api_key(&api_key).await
 }
 
 #[tauri::command]

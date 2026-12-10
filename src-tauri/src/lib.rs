@@ -36,6 +36,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::import_epub,
+            commands::get_settings,
+            commands::save_gemini_api_key,
             commands::import_podcast,
             commands::list_podcasts,
             commands::open_podcast,

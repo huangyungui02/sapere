@@ -43,20 +43,14 @@ pub(crate) struct GeminiClient {
     api_key: String,
 }
 
-pub(crate) fn api_key() -> Result<String, String> {
+pub(crate) fn env_api_key() -> Option<String> {
     std::env::var("GEMINI_API_KEY")
         .ok()
         .map(|value| value.trim().to_owned())
         .filter(|value| !value.is_empty())
-        .ok_or_else(|| "请在启动 Sapere 前配置 GEMINI_API_KEY。".to_owned())
 }
 
 impl GeminiClient {
-    pub(crate) fn from_env() -> Result<Self, String> {
-        let api_key = api_key()?;
-        Self::new(api_key)
-    }
-
     pub(crate) fn new(api_key: String) -> Result<Self, String> {
         let http = Client::builder()
             .connect_timeout(Duration::from_secs(20))
@@ -328,7 +322,7 @@ fn parse_generate_content(body: &str, require_stop: bool) -> Result<String, Stri
 
 fn http_error(status: StatusCode, action: &str) -> String {
     match status.as_u16() {
-        401 | 403 => "Gemini 拒绝了 API 凭据。请检查 GEMINI_API_KEY 及其权限。".into(),
+        401 | 403 => "Gemini 拒绝了 API 凭据。请检查设置中的 Gemini API Key 及其权限。".into(),
         429 => "Gemini 请求达到速率或配额限制（HTTP 429）。请稍后重试。".into(),
         code => format!("Gemini {action}失败（HTTP {code}）。"),
     }

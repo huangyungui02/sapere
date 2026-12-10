@@ -1,5 +1,6 @@
 mod books;
 mod podcasts;
+mod settings;
 
 use std::{
     collections::HashMap,
@@ -17,6 +18,7 @@ use tauri::async_runtime::Mutex;
 
 pub use books::{Book, BookPreview};
 pub(crate) use podcasts::Podcast;
+pub(crate) use settings::SettingsView;
 
 pub struct Library {
     pub(super) db: Surreal<Any>,
@@ -57,6 +59,7 @@ impl Library {
             "DEFINE TABLE IF NOT EXISTS book;
              DEFINE TABLE IF NOT EXISTS chapter;
              DEFINE TABLE IF NOT EXISTS podcast;
+             DEFINE TABLE IF NOT EXISTS setting;
              DEFINE INDEX IF NOT EXISTS chapter_book ON chapter FIELDS book_id;",
         )
         .await

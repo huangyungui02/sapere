@@ -3,12 +3,9 @@ use std::sync::Arc;
 use serde::Serialize;
 use surrealdb::types::{RecordId, SurrealValue};
 
-use crate::{
-    podcast::{
-        transcribe::{self, TranscribeContext, TranscribeProgress},
-        xiaoyuzhou,
-    },
-    providers::gemini,
+use crate::podcast::{
+    transcribe::{self, TranscribeContext, TranscribeProgress},
+    xiaoyuzhou,
 };
 
 use super::{Library, database_error};
@@ -93,7 +90,7 @@ impl Library {
         episode_id: &str,
         report: Arc<dyn Fn(TranscribeProgress) + Send + Sync>,
     ) -> Result<Podcast, String> {
-        let api_key = gemini::api_key()?;
+        let api_key = self.resolve_gemini_api_key().await?;
         let _import = self.podcast_import.lock().await;
         let mut podcast = self
             .find_podcast(episode_id)
