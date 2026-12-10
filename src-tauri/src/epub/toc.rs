@@ -126,7 +126,7 @@ impl TocBook {
 
     pub fn sections(
         &self,
-        plan: Option<&crate::chapter_analysis::ImportPlan>,
+        plan: Option<&super::analysis::ImportPlan>,
     ) -> Option<(Vec<Section>, bool)> {
         if let Some(plan) = plan
             && let Some(ranges) = self.planned_ranges(plan)
@@ -168,7 +168,7 @@ impl TocBook {
 
     fn planned_ranges(
         &self,
-        plan: &crate::chapter_analysis::ImportPlan,
+        plan: &super::analysis::ImportPlan,
     ) -> Option<Vec<(Position, Position, &str)>> {
         let mut ranges = Vec::new();
         let mut previous_subtree_end = 0;

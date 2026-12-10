@@ -1,13 +1,10 @@
 use std::time::Duration;
 
-use rig_core::{
-    completion::{CompletionRequest, Effort, FinishReason},
-    error::ProviderError,
-    providers::gemini::Gemini,
-};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use surrealdb::types::SurrealValue;
+
+use crate::providers::gemini::{GeminiClient, ThinkingLevel};
 
 const MODEL: &str = "gemini-4-hydrogen";
 const POINT_LIMIT: usize = 5;
@@ -28,12 +25,15 @@ pub struct ImportPlan {
 
 pub async fn plan_import(input: serde_json::Value) -> Result<ImportPlan, String> {
     // Chapter planning is optional for an offline import and should not hold it up for long.
-    tokio::time::timeout(
-        Duration::from_secs(30),
-        generate(input, IMPORT_INSTRUCTIONS),
-    )
-    .await
-    .map_err(|_| "Gemini 章节划分请求超时。".to_owned())?
+    generate(input, IMPORT_INSTRUCTIONS, Duration::from_secs(30))
+        .await
+        .map_err(|error| {
+            if error == "Gemini 请求超时。" {
+                "Gemini 章节划分请求超时。".to_owned()
+            } else {
+                error
+            }
+        })
 }
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema, SurrealValue)]
@@ -57,7 +57,8 @@ pub async fn analyze(
         "chapter_title": title,
         "markdown": markdown,
     });
-    let mut analysis: ChapterAnalysis = generate(input, CHAPTER_INSTRUCTIONS).await?;
+    let mut analysis: ChapterAnalysis =
+        generate(input, CHAPTER_INSTRUCTIONS, Duration::from_secs(120)).await?;
     if !analysis.is_substantive {
         analysis.points.clear();
         analysis.summary.clear();
@@ -94,7 +95,8 @@ pub async fn summarize_book(
 ) -> Result<String, String> {
     let input =
         serde_json::json!({ "book_title": title, "authors": authors, "chapters": chapters });
-    let result: BookSummary = generate(input, BOOK_INSTRUCTIONS).await?;
+    let result: BookSummary =
+        generate(input, BOOK_INSTRUCTIONS, Duration::from_secs(120)).await?;
     let summary = result.summary.trim();
     if summary.is_empty() {
         return Err("Gemini 返回了空的简介。".into());
@@ -105,32 +107,16 @@ pub async fn summarize_book(
 async fn generate<T: DeserializeOwned + JsonSchema>(
     input: serde_json::Value,
     instructions: &str,
+    timeout: Duration,
 ) -> Result<T, String> {
-    let client = Gemini::from_env().map_err(|_| "请在启动 Sapere 前配置 GEMINI_API_KEY。")?;
-    let model = client.completion(MODEL);
-    let request = CompletionRequest::new(input.to_string())
-        .preamble(instructions)
-        .reasoning(Effort::Low)
-        .output_schema(schemars::schema_for!(T));
-    let reply = tokio::time::timeout(Duration::from_secs(120), model.call(request))
+    let client = GeminiClient::from_env()?;
+    client
+        .generate_json(
+            MODEL,
+            instructions,
+            &input.to_string(),
+            ThinkingLevel::Low,
+            timeout,
+        )
         .await
-        .map_err(|_| "Gemini 请求超时。")?
-        .map_err(|error| match error {
-            ProviderError::InvalidAuthentication(_) => {
-                "Gemini 拒绝了 API 凭据。请检查 GEMINI_API_KEY 及其权限。".into()
-            }
-            ProviderError::ProviderResponse(response) => {
-                match response.status.map(|code| code.as_u16()) {
-                    Some(429) => "Gemini 请求达到速率或配额限制（HTTP 429）。请稍后继续。".into(),
-                    Some(status) => format!("Gemini 请求失败（HTTP {status}）。"),
-                    None => "Gemini 拒绝了章节分析请求。".into(),
-                }
-            }
-            ProviderError::Http(_) => "无法连接到 Gemini。请检查网络后重试。".into(),
-            _ => "Gemini 未能完成提炼。".into(),
-        })?;
-    if reply.finish_reason() != Some(FinishReason::Stop) {
-        return Err("Gemini 未能完整返回结果。".into());
-    }
-    serde_json::from_str(&reply.text()).map_err(|_| "Gemini 返回了无效的提炼结果。".into())
 }

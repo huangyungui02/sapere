@@ -1,36 +1,20 @@
 use std::{
-    collections::HashMap,
     fs,
     future::Future,
     io,
     path::{Path, PathBuf},
-    sync::{Arc, Weak},
 };
 
 use serde::Serialize;
 use sha2::{Digest, Sha256};
-use surrealdb::{
-    Surreal,
-    engine::any::{self, Any},
-    opt::auth::Root,
-    types::{RecordId, SurrealValue},
-};
-use tauri::async_runtime::Mutex;
+use surrealdb::types::{RecordId, SurrealValue};
 
-use crate::{
-    chapter_analysis::{self, ChapterAnalysis, ChapterSummary, ImportPlan},
+use crate::epub::{
+    analysis::{self, ChapterAnalysis, ChapterSummary, ImportPlan},
     chapters::{self, Chapter},
-    podcast_transcribe::{self, TranscribeContext, TranscribeProgress},
-    xiaoyuzhou,
 };
 
-pub struct Library {
-    db: Surreal<Any>,
-    books: PathBuf,
-    access: Mutex<()>,
-    analysis_locks: Mutex<HashMap<(String, Option<u32>), Weak<Mutex<()>>>>,
-    podcast_import: Mutex<()>,
-}
+use super::{Library, database_error};
 
 #[derive(Clone, Serialize, SurrealValue)]
 #[surreal(crate = "surrealdb::types")]
@@ -49,20 +33,6 @@ pub struct BookPreview {
     book: Book,
     directory: PathBuf,
     chapters: Vec<Chapter>,
-}
-
-#[derive(Clone, Serialize, SurrealValue)]
-#[surreal(crate = "surrealdb::types")]
-pub(crate) struct Podcast {
-    pub(crate) episode_id: String,
-    pub(crate) title: String,
-    pub(crate) author: Option<String>,
-    pub(crate) show_title: Option<String>,
-    pub(crate) description: Option<String>,
-    pub(crate) audio_url: Option<String>,
-    #[serde(skip)]
-    pub(crate) audio_extension: String,
-    pub(crate) transcript: Option<String>,
 }
 
 #[derive(SurrealValue)]
@@ -85,50 +55,6 @@ struct ChapterSummarySource {
 }
 
 impl Library {
-    pub async fn open(root: &Path, dev: bool) -> Result<Self, String> {
-        fs::create_dir_all(root).map_err(|error| format!("无法创建书库目录：{error}"))?;
-        let (db, namespace, database) = if dev {
-            const ENDPOINT: &str = "ws://localhost:8000";
-            let db = any::connect(ENDPOINT)
-                .await
-                .map_err(|error| format!("无法连接开发数据库 {ENDPOINT}：{error}"))?;
-            db.signin(Root {
-                username: "root".into(),
-                password: "root".into(),
-            })
-            .await
-            .map_err(|error| format!("无法登录开发数据库 {ENDPOINT}：{error}"))?;
-            (db, "main", "main")
-        } else {
-            let path = root.join("surrealdb");
-            let path = path.to_string_lossy().replace('%', "%25");
-            let db = any::connect(format!("surrealkv://{path}"))
-                .await
-                .map_err(database_error)?;
-            (db, "sapere", "library")
-        };
-        db.use_ns(namespace)
-            .use_db(database)
-            .await
-            .map_err(database_error)?;
-        db.query(
-            "DEFINE TABLE IF NOT EXISTS book;
-             DEFINE TABLE IF NOT EXISTS chapter;
-             DEFINE TABLE IF NOT EXISTS podcast;
-             DEFINE INDEX IF NOT EXISTS chapter_book ON chapter FIELDS book_id;",
-        )
-        .await
-        .and_then(|response| response.check())
-        .map_err(database_error)?;
-        Ok(Self {
-            db,
-            books: root.join("books"),
-            access: Mutex::new(()),
-            analysis_locks: Mutex::new(HashMap::new()),
-            podcast_import: Mutex::new(()),
-        })
-    }
-
     pub async fn list(&self) -> Result<Vec<Book>, String> {
         let _access = self.access.lock().await;
         self.db
@@ -136,135 +62,6 @@ impl Library {
             .await
             .and_then(|mut response| response.take(0))
             .map_err(database_error)
-    }
-
-    pub async fn list_podcasts(&self) -> Result<Vec<Podcast>, String> {
-        self.db
-            .query("SELECT * FROM podcast ORDER BY title, episode_id;")
-            .await
-            .and_then(|mut response| response.take(0))
-            .map_err(database_error)
-    }
-
-    pub async fn find_podcast(&self, episode_id: &str) -> Result<Option<Podcast>, String> {
-        if !xiaoyuzhou::is_episode_id(episode_id) {
-            return Err("无效的小宇宙单集 ID。".into());
-        }
-        self.db
-            .select(RecordId::new("podcast", episode_id.to_owned()))
-            .await
-            .map_err(database_error)
-    }
-
-    pub async fn import_podcast(&self, input: &str) -> Result<Podcast, String> {
-        let url = xiaoyuzhou::episode_url(input)?;
-        let episode_id = url.path().trim_start_matches("/episode/").to_owned();
-        let _import = self.podcast_import.lock().await;
-        let existing = self.find_podcast(&episode_id).await?;
-        if let Some(podcast) = existing.as_ref()
-            && podcast.audio_url.is_some()
-        {
-            return Ok(podcast.clone());
-        }
-
-        let client = xiaoyuzhou::podcast_client()?;
-        let episode = xiaoyuzhou::fetch_episode(&client, url).await?;
-        let podcast = Podcast {
-            episode_id: episode_id.clone(),
-            title: episode.title.clone(),
-            author: episode.author.clone(),
-            show_title: episode.show_title.clone(),
-            description: episode.description.clone(),
-            audio_url: Some(episode.audio_url().to_owned()),
-            audio_extension: episode.audio_extension().to_owned(),
-            transcript: existing.and_then(|item| item.transcript),
-        };
-        self.db
-            .upsert(RecordId::new("podcast", episode_id))
-            .content(podcast)
-            .await
-            .map_err(database_error)?
-            .ok_or_else(|| "无法保存播客单集。".to_owned())
-    }
-
-    pub async fn open_podcast(&self, episode_id: &str) -> Result<Podcast, String> {
-        let podcast = self
-            .find_podcast(episode_id)
-            .await?
-            .ok_or("书库中没有这期播客。")?;
-        if podcast.audio_url.is_some() {
-            return Ok(podcast);
-        }
-        self.import_podcast(&xiaoyuzhou::source_url(episode_id)).await
-    }
-
-    pub async fn transcribe_podcast(
-        &self,
-        episode_id: &str,
-        report: Arc<dyn Fn(TranscribeProgress) + Send + Sync>,
-    ) -> Result<Podcast, String> {
-        let api_key = podcast_transcribe::gemini_api_key()?;
-        let _import = self.podcast_import.lock().await;
-        let mut podcast = self
-            .find_podcast(episode_id)
-            .await?
-            .ok_or("书库中没有这期播客。")?;
-
-        let client = xiaoyuzhou::podcast_client()?;
-        let audio_url = match podcast.audio_url.clone() {
-            Some(url) => url,
-            None => {
-                let url = xiaoyuzhou::episode_url(&xiaoyuzhou::source_url(episode_id))?;
-                let episode = xiaoyuzhou::fetch_episode(&client, url).await?;
-                let fresh_url = episode.audio_url().to_owned();
-                podcast.audio_url = Some(fresh_url.clone());
-                podcast.audio_extension = episode.audio_extension().to_owned();
-                let _: Option<Podcast> = self
-                    .db
-                    .upsert(RecordId::new("podcast", episode_id.to_owned()))
-                    .content(podcast.clone())
-                    .await
-                    .map_err(database_error)?;
-                fresh_url
-            }
-        };
-
-        let download_report = Arc::clone(&report);
-        let temp_audio = xiaoyuzhou::download_audio_to_temp(
-            &client,
-            &audio_url,
-            &podcast.audio_extension,
-            move |bytes, total| download_report(TranscribeProgress::Downloading { bytes, total }),
-        )
-        .await?;
-
-        let context = TranscribeContext {
-            title: podcast.title.clone(),
-            author: podcast.author.clone(),
-            show_title: podcast.show_title.clone(),
-            description: podcast.description.clone(),
-        };
-        let transcript = podcast_transcribe::transcribe_audio_file(
-            temp_audio,
-            podcast.audio_extension.clone(),
-            context,
-            api_key,
-            report,
-        )
-        .await?;
-
-        let updated: Vec<Podcast> = self
-            .db
-            .query("UPDATE $record SET transcript = $transcript RETURN AFTER;")
-            .bind(("record", RecordId::new("podcast", episode_id.to_owned())))
-            .bind(("transcript", transcript))
-            .await
-            .and_then(|mut response| response.take(0))
-            .map_err(database_error)?;
-        updated
-            .into_iter()
-            .next()
-            .ok_or_else(|| "这期播客已从书库删除。".into())
     }
 
     pub async fn import<F>(
@@ -383,7 +180,7 @@ impl Library {
             return Ok(analysis);
         }
 
-        let analysis = chapter_analysis::analyze(
+        let analysis = analysis::analyze(
             &book.title,
             &book.authors,
             &chapter.title,
@@ -427,22 +224,26 @@ impl Library {
             return Err("这本书没有可用于生成简介的章节摘要。".into());
         }
 
-        let summary =
-            chapter_analysis::summarize_book(&book.title, &book.authors, &chapters).await?;
+        let summary = analysis::summarize_book(&book.title, &book.authors, &chapters).await?;
         self.save_book_summary(book_id, &sources, summary).await
     }
 
-    async fn analysis_lock(&self, book_id: &str, chapter_number: Option<u32>) -> Arc<Mutex<()>> {
-        let mut locks = self.analysis_locks.lock().await;
-        locks.retain(|_, lock| lock.strong_count() > 0);
-        let entry = locks
-            .entry((book_id.to_owned(), chapter_number))
-            .or_default();
-        entry.upgrade().unwrap_or_else(|| {
-            let lock = Arc::new(Mutex::new(()));
-            *entry = Arc::downgrade(&lock);
-            lock
-        })
+    pub async fn delete(&self, book_id: &str) -> Result<(), String> {
+        validate_id(book_id)?;
+        let _access = self.access.lock().await;
+        self.db
+            .query(
+                "BEGIN;
+                 DELETE chapter WHERE book_id = $book_id RETURN NONE;
+                 DELETE $record RETURN NONE;
+                 COMMIT;",
+            )
+            .bind(("book_id", book_id.to_owned()))
+            .bind(("record", RecordId::new("book", book_id.to_owned())))
+            .await
+            .and_then(|response| response.check())
+            .map_err(database_error)?;
+        remove_directory(&self.books.join(book_id))
     }
 
     async fn summary_sources(&self, book_id: &str) -> Result<Vec<ChapterSummarySource>, String> {
@@ -503,29 +304,6 @@ impl Library {
             .ok_or_else(|| "该章节已从书库删除。".into())
     }
 
-    pub async fn delete(&self, book_id: &str) -> Result<(), String> {
-        validate_id(book_id)?;
-        let _access = self.access.lock().await;
-        self.db
-            .query(
-                "BEGIN;
-                 DELETE chapter WHERE book_id = $book_id RETURN NONE;
-                 DELETE $record RETURN NONE;
-                 COMMIT;",
-            )
-            .bind(("book_id", book_id.to_owned()))
-            .bind(("record", RecordId::new("book", book_id.to_owned())))
-            .await
-            .and_then(|response| response.check())
-            .map_err(database_error)?;
-        remove_directory(&self.books.join(book_id))
-    }
-
-    pub async fn shutdown(&self) -> Result<(), String> {
-        let _access = self.access.lock().await;
-        self.db.shutdown().await.map_err(database_error)
-    }
-
     async fn find(&self, book_id: &str) -> Result<Option<Book>, String> {
         self.db
             .select(RecordId::new("book", book_id.to_owned()))
@@ -572,10 +350,6 @@ fn cleanup_failed_import(directory: &Path, error: String) -> String {
         Ok(()) => error,
         Err(cleanup) => format!("{error}\n{cleanup}"),
     }
-}
-
-fn database_error(error: surrealdb::Error) -> String {
-    format!("书库数据库操作失败：{error}")
 }
 
 #[cfg(test)]

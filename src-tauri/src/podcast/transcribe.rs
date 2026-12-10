@@ -6,13 +6,10 @@ use std::{
         Arc,
         atomic::{AtomicUsize, Ordering},
     },
-    time::Duration,
 };
 
 use hound::{SampleFormat, WavSpec, WavWriter};
-use reqwest::{Client, StatusCode};
-use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde::Serialize;
 use symphonia::core::{
     audio::SampleBuffer,
     codecs::{CODEC_TYPE_NULL, DecoderOptions},
@@ -24,7 +21,8 @@ use symphonia::core::{
 };
 use tokio::{sync::Semaphore, task::JoinSet};
 
-const GEMINI_BASE_URL: &str = "https://generativelanguage.googleapis.com";
+use crate::providers::gemini::{GeminiClient, ThinkingLevel};
+
 const TRANSCRIBE_MODEL: &str = "gemini-3-flash-preview";
 const MAX_CONCURRENT_CHUNKS: usize = 4;
 const TARGET_SAMPLE_RATE: u32 = 16_000;
@@ -51,29 +49,6 @@ struct AudioChunk {
     index: usize,
     file: File,
     size_bytes: u64,
-}
-
-#[derive(Deserialize)]
-struct UploadedFileResponse {
-    file: UploadedFile,
-}
-
-#[derive(Deserialize)]
-struct UploadedFile {
-    name: String,
-    uri: String,
-    #[serde(default)]
-    state: String,
-    #[serde(rename = "mimeType", default)]
-    mime_type: String,
-}
-
-pub(crate) fn gemini_api_key() -> Result<String, String> {
-    std::env::var("GEMINI_API_KEY")
-        .ok()
-        .map(|value| value.trim().to_owned())
-        .filter(|value| !value.is_empty())
-        .ok_or_else(|| "请在启动 Sapere 前配置 GEMINI_API_KEY。".to_owned())
 }
 
 pub(crate) async fn transcribe_audio_file(
@@ -106,13 +81,8 @@ pub(crate) async fn transcribe_audio_file(
         total,
     });
 
-    let client = Client::builder()
-        .connect_timeout(Duration::from_secs(20))
-        .timeout(Duration::from_secs(600))
-        .build()
-        .map_err(|error| format!("无法初始化 Gemini 客户端：{error}"))?;
+    let client = GeminiClient::new(api_key)?;
     let prompt = Arc::new(build_prompt(&context));
-    let api_key = Arc::new(api_key);
     let semaphore = Arc::new(Semaphore::new(MAX_CONCURRENT_CHUNKS));
     let completed = Arc::new(AtomicUsize::new(0));
 
@@ -120,7 +90,6 @@ pub(crate) async fn transcribe_audio_file(
     for chunk in chunks {
         let client = client.clone();
         let prompt = Arc::clone(&prompt);
-        let api_key = Arc::clone(&api_key);
         let semaphore = Arc::clone(&semaphore);
         let completed = Arc::clone(&completed);
         let report = Arc::clone(&report);
@@ -130,7 +99,22 @@ pub(crate) async fn transcribe_audio_file(
                 .await
                 .map_err(|_| "转录并发调度中断。".to_owned())?;
             let index = chunk.index;
-            let text = transcribe_single_chunk(&client, &api_key, chunk, &prompt).await?;
+            let display_name = format!("sapere_podcast_chunk_{index:02}.wav");
+            let uploaded = client
+                .upload_file(chunk.file, chunk.size_bytes, "audio/wav", &display_name)
+                .await?;
+            let active = client.wait_file_active(uploaded).await?;
+            let text = client
+                .generate_from_file(
+                    TRANSCRIBE_MODEL,
+                    &active,
+                    "audio/wav",
+                    &prompt,
+                    ThinkingLevel::Minimal,
+                )
+                .await;
+            client.delete_file(&active.name).await;
+            let text = text?;
             let done = completed.fetch_add(1, Ordering::AcqRel) + 1;
             report(TranscribeProgress::Transcribing {
                 completed: done,
@@ -182,217 +166,6 @@ fn build_prompt(context: &TranscribeContext) -> String {
         lines.push(format!("单集简介：{truncated}"));
     }
     lines.join("\n")
-}
-
-async fn transcribe_single_chunk(
-    client: &Client,
-    api_key: &str,
-    chunk: AudioChunk,
-    prompt: &str,
-) -> Result<String, String> {
-    let uploaded = upload_wav_to_gemini(client, api_key, chunk).await?;
-    let active = wait_file_active(client, api_key, uploaded).await?;
-    let result = generate_chunk_transcript(client, api_key, &active, prompt).await;
-    let _ = delete_gemini_file(client, api_key, &active.name).await;
-    result
-}
-
-async fn upload_wav_to_gemini(
-    client: &Client,
-    api_key: &str,
-    chunk: AudioChunk,
-) -> Result<UploadedFile, String> {
-    let display_name = format!("sapere_podcast_chunk_{:02}.wav", chunk.index);
-    let init = client
-        .post(format!("{GEMINI_BASE_URL}/upload/v1beta/files"))
-        .header("x-goog-api-key", api_key)
-        .header("X-Goog-Upload-Protocol", "resumable")
-        .header("X-Goog-Upload-Command", "start")
-        .header(
-            "X-Goog-Upload-Header-Content-Length",
-            chunk.size_bytes.to_string(),
-        )
-        .header("X-Goog-Upload-Header-Content-Type", "audio/wav")
-        .header("Content-Type", "application/json")
-        .body(json!({ "file": { "display_name": display_name } }).to_string())
-        .send()
-        .await
-        .map_err(|_| "无法连接到 Gemini 上传音频。请检查网络后重试。".to_owned())?;
-    let status = init.status();
-    if !status.is_success() {
-        return Err(gemini_http_error(status, "音频上传初始化"));
-    }
-    let upload_url = init
-        .headers()
-        .get("x-goog-upload-url")
-        .and_then(|v| v.to_str().ok())
-        .map(str::to_owned)
-        .ok_or_else(|| "Gemini 未返回音频上传地址。".to_owned())?;
-
-    let tokio_file = tokio::fs::File::from_std(chunk.file);
-    let upload = client
-        .post(upload_url)
-        .header("Content-Length", chunk.size_bytes.to_string())
-        .header("X-Goog-Upload-Offset", "0")
-        .header("X-Goog-Upload-Command", "upload, finalize")
-        .body(reqwest::Body::from(tokio_file))
-        .send()
-        .await
-        .map_err(|_| "上传播客切片到 Gemini 时连接中断。".to_owned())?;
-    let status = upload.status();
-    let body = upload
-        .text()
-        .await
-        .map_err(|_| "读取 Gemini 上传响应失败。".to_owned())?;
-    if !status.is_success() {
-        return Err(gemini_http_error(status, "音频上传"));
-    }
-    if let Ok(wrapped) = serde_json::from_str::<UploadedFileResponse>(&body) {
-        Ok(wrapped.file)
-    } else {
-        serde_json::from_str::<UploadedFile>(&body)
-            .map_err(|_| "Gemini 返回了无法解析的上传响应。".to_owned())
-    }
-}
-
-async fn wait_file_active(
-    client: &Client,
-    api_key: &str,
-    mut file: UploadedFile,
-) -> Result<UploadedFile, String> {
-    for _ in 0..30 {
-        if file.state == "ACTIVE" || file.state.is_empty() {
-            return Ok(file);
-        }
-        if file.state == "FAILED" {
-            return Err("Gemini 处理播客音频切片失败。".into());
-        }
-        tokio::time::sleep(Duration::from_secs(2)).await;
-        let resp = client
-            .get(format!("{GEMINI_BASE_URL}/v1beta/{}", file.name))
-            .header("x-goog-api-key", api_key)
-            .send()
-            .await
-            .map_err(|_| "查询 Gemini 音频状态时连接中断。".to_owned())?;
-        if !resp.status().is_success() {
-            return Err(gemini_http_error(resp.status(), "音频状态查询"));
-        }
-        let body = resp
-            .text()
-            .await
-            .map_err(|_| "读取 Gemini 音频状态失败。".to_owned())?;
-        file = serde_json::from_str::<UploadedFile>(&body)
-            .map_err(|_| "Gemini 返回了无效的文件状态。".to_owned())?;
-    }
-    Err("Gemini 处理音频切片超时。".into())
-}
-
-async fn generate_chunk_transcript(
-    client: &Client,
-    api_key: &str,
-    file: &UploadedFile,
-    prompt: &str,
-) -> Result<String, String> {
-    let mime = if file.mime_type.is_empty() {
-        "audio/wav"
-    } else {
-        file.mime_type.as_str()
-    };
-    let payload = json!({
-        "contents": [{
-            "role": "user",
-            "parts": [
-                {
-                    "fileData": {
-                        "fileUri": file.uri,
-                        "mimeType": mime,
-                    }
-                },
-                {
-                    "text": prompt
-                }
-            ]
-        }],
-        "generationConfig": {
-            "temperature": 0.0,
-            "thinkingConfig": {
-                "thinkingLevel": "MINIMAL"
-            }
-        }
-    })
-    .to_string();
-
-    let url = format!("{GEMINI_BASE_URL}/v1beta/models/{TRANSCRIBE_MODEL}:generateContent");
-    let mut last_error = String::new();
-    for attempt in 0..4u32 {
-        let response = client
-            .post(&url)
-            .header("x-goog-api-key", api_key)
-            .header("Content-Type", "application/json")
-            .body(payload.clone())
-            .send()
-            .await;
-        match response {
-            Ok(resp) => {
-                let status = resp.status();
-                let body = resp.text().await.unwrap_or_default();
-                if status.is_success() {
-                    return parse_generate_content(&body);
-                }
-                last_error = gemini_http_error(status, "播客转录");
-                if matches!(status.as_u16(), 429 | 500 | 502 | 503 | 504) && attempt < 3 {
-                    tokio::time::sleep(Duration::from_secs(2u64.pow(attempt + 1))).await;
-                    continue;
-                }
-                return Err(last_error);
-            }
-            Err(_) => {
-                last_error = "无法连接到 Gemini。请检查网络后重试。".to_owned();
-                if attempt < 3 {
-                    tokio::time::sleep(Duration::from_secs(2u64.pow(attempt + 1))).await;
-                    continue;
-                }
-            }
-        }
-    }
-    Err(last_error)
-}
-
-fn parse_generate_content(body: &str) -> Result<String, String> {
-    let value: serde_json::Value =
-        serde_json::from_str(body).map_err(|_| "Gemini 返回了无效的转录响应。".to_owned())?;
-    let parts = value
-        .pointer("/candidates/0/content/parts")
-        .and_then(|v| v.as_array())
-        .ok_or_else(|| "Gemini 未返回转录内容。".to_owned())?;
-    let mut text = String::new();
-    for part in parts {
-        if part.get("thought").and_then(|v| v.as_bool()) == Some(true) {
-            continue;
-        }
-        if let Some(piece) = part.get("text").and_then(|v| v.as_str()) {
-            text.push_str(piece);
-        }
-    }
-    Ok(text.trim().to_owned())
-}
-
-async fn delete_gemini_file(client: &Client, api_key: &str, name: &str) -> Result<(), ()> {
-    client
-        .delete(format!("{GEMINI_BASE_URL}/v1beta/{name}"))
-        .header("x-goog-api-key", api_key)
-        .send()
-        .await
-        .map(|_| ())
-        .map_err(|_| ())
-}
-
-fn gemini_http_error(status: StatusCode, action: &str) -> String {
-    match status.as_u16() {
-        401 | 403 => "Gemini 拒绝了 API 凭据。请检查 GEMINI_API_KEY 及其权限。".into(),
-        429 => "Gemini 请求达到速率或配额限制（HTTP 429）。请稍后重试。".into(),
-        code => format!("Gemini {action}失败（HTTP {code}）。"),
-    }
 }
 
 struct ChunkWriter {
@@ -707,7 +480,6 @@ mod tests {
         {
             let clone = source.try_clone().unwrap();
             let mut writer = WavWriter::new(BufWriter::new(clone), spec).unwrap();
-            // 5.0s continuous tone at 48kHz stereo (simulates continuous BGM)
             let total = 48_000 * 5;
             for i in 0..total {
                 let s = ((2.0 * std::f32::consts::PI * 440.0 * i as f32 / 48_000.0).sin()
@@ -720,8 +492,8 @@ mod tests {
         }
         source.seek(SeekFrom::Start(0)).unwrap();
 
-        let chunk_samples = 2 * TARGET_SAMPLE_RATE as usize; // 2.0s
-        let overlap_samples = TARGET_SAMPLE_RATE as usize / 2; // 0.5s
+        let chunk_samples = 2 * TARGET_SAMPLE_RATE as usize;
+        let overlap_samples = TARGET_SAMPLE_RATE as usize / 2;
         let mut reported = Vec::new();
         let chunks = split_audio_to_temp_chunks(
             source,
@@ -732,7 +504,6 @@ mod tests {
         )
         .unwrap();
 
-        // 5.0s with 2.0s chunks and 0.5s overlap -> step 1.5s: [0..2], [1.5..3.5], [3.0..5.0]
         assert_eq!(chunks.len(), 3);
         assert_eq!(reported, vec![1, 2, 3]);
         for chunk in &chunks {

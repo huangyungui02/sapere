@@ -8,9 +8,9 @@ use xberg::{
     extraction::html::{ConversionOptions, convert_html_to_markdown},
 };
 
-use crate::{
-    chapter_analysis::{ChapterAnalysis, ImportPlan},
-    epub_toc::{self, ARCHIVE_URL, TocBook},
+use super::{
+    analysis::{ChapterAnalysis, ImportPlan},
+    toc::{self, ARCHIVE_URL, TocBook},
 };
 
 pub const MAX_EPUB_BYTES: usize = 64 * 1024 * 1024;
@@ -34,7 +34,7 @@ pub struct Chapter {
 }
 
 pub fn prepare(bytes: Vec<u8>, filename: &str) -> Result<TocBook, String> {
-    let mut book = epub_toc::read(bytes).ok_or("无法从 EPUB 读取有效的章节目录。")?;
+    let mut book = toc::read(bytes).ok_or("无法从 EPUB 读取有效的章节目录。")?;
     if book.title.is_empty() {
         book.title = filename
             .rsplit_once('.')
@@ -124,7 +124,7 @@ fn save_images(
         let Some((path, _)) = image
             .url
             .strip_prefix(ARCHIVE_URL)
-            .and_then(|href| epub_toc::resolve("", href))
+            .and_then(|href| toc::resolve("", href))
         else {
             continue;
         };
