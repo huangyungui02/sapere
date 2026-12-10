@@ -20,6 +20,7 @@ use tauri::async_runtime::Mutex;
 use crate::{
     chapter_analysis::{self, ChapterAnalysis, ChapterSummary, ImportPlan},
     chapters::{self, Chapter},
+    podcast_transcribe::{self, TranscribeContext, TranscribeProgress},
     xiaoyuzhou,
 };
 
@@ -53,19 +54,15 @@ pub struct BookPreview {
 #[derive(Clone, Serialize, SurrealValue)]
 #[surreal(crate = "surrealdb::types")]
 pub(crate) struct Podcast {
-    episode_id: String,
-    title: String,
-    author: Option<String>,
-    show_title: Option<String>,
-    description: Option<String>,
+    pub(crate) episode_id: String,
+    pub(crate) title: String,
+    pub(crate) author: Option<String>,
+    pub(crate) show_title: Option<String>,
+    pub(crate) description: Option<String>,
+    pub(crate) audio_url: Option<String>,
     #[serde(skip)]
-    audio_extension: String,
-}
-
-impl Podcast {
-    pub fn audio_filename(&self) -> String {
-        format!("{}.{}", self.episode_id, self.audio_extension)
-    }
+    pub(crate) audio_extension: String,
+    pub(crate) transcript: Option<String>,
 }
 
 #[derive(SurrealValue)]
@@ -159,36 +156,28 @@ impl Library {
             .map_err(database_error)
     }
 
-    pub async fn cache_podcast(
-        &self,
-        input: &str,
-        cache: &Path,
-        report: impl FnMut(u64, Option<u64>),
-    ) -> Result<Podcast, String> {
+    pub async fn import_podcast(&self, input: &str) -> Result<Podcast, String> {
         let url = xiaoyuzhou::episode_url(input)?;
         let episode_id = url.path().trim_start_matches("/episode/").to_owned();
         let _import = self.podcast_import.lock().await;
-        if let Some(podcast) = self.find_podcast(&episode_id).await?
-            && cached_audio_exists(cache, &podcast).await
+        let existing = self.find_podcast(&episode_id).await?;
+        if let Some(podcast) = existing.as_ref()
+            && podcast.audio_url.is_some()
         {
-            return Ok(podcast);
+            return Ok(podcast.clone());
         }
 
         let client = xiaoyuzhou::podcast_client()?;
         let episode = xiaoyuzhou::fetch_episode(&client, url).await?;
-        let audio_extension = episode.audio_extension().to_owned();
-        let filename = format!("{episode_id}.{audio_extension}");
-        tokio::fs::create_dir_all(cache)
-            .await
-            .map_err(|error| format!("无法创建播客缓存目录：{error}"))?;
-        xiaoyuzhou::download_audio(&client, &episode, &cache.join(filename), report).await?;
         let podcast = Podcast {
             episode_id: episode_id.clone(),
-            title: episode.title,
-            author: episode.author,
-            show_title: episode.show_title,
-            description: episode.description,
-            audio_extension,
+            title: episode.title.clone(),
+            author: episode.author.clone(),
+            show_title: episode.show_title.clone(),
+            description: episode.description.clone(),
+            audio_url: Some(episode.audio_url().to_owned()),
+            audio_extension: episode.audio_extension().to_owned(),
+            transcript: existing.and_then(|item| item.transcript),
         };
         self.db
             .upsert(RecordId::new("podcast", episode_id))
@@ -196,6 +185,86 @@ impl Library {
             .await
             .map_err(database_error)?
             .ok_or_else(|| "无法保存播客单集。".to_owned())
+    }
+
+    pub async fn open_podcast(&self, episode_id: &str) -> Result<Podcast, String> {
+        let podcast = self
+            .find_podcast(episode_id)
+            .await?
+            .ok_or("书库中没有这期播客。")?;
+        if podcast.audio_url.is_some() {
+            return Ok(podcast);
+        }
+        self.import_podcast(&xiaoyuzhou::source_url(episode_id)).await
+    }
+
+    pub async fn transcribe_podcast(
+        &self,
+        episode_id: &str,
+        report: Arc<dyn Fn(TranscribeProgress) + Send + Sync>,
+    ) -> Result<Podcast, String> {
+        let api_key = podcast_transcribe::gemini_api_key()?;
+        let _import = self.podcast_import.lock().await;
+        let mut podcast = self
+            .find_podcast(episode_id)
+            .await?
+            .ok_or("书库中没有这期播客。")?;
+
+        let client = xiaoyuzhou::podcast_client()?;
+        let audio_url = match podcast.audio_url.clone() {
+            Some(url) => url,
+            None => {
+                let url = xiaoyuzhou::episode_url(&xiaoyuzhou::source_url(episode_id))?;
+                let episode = xiaoyuzhou::fetch_episode(&client, url).await?;
+                let fresh_url = episode.audio_url().to_owned();
+                podcast.audio_url = Some(fresh_url.clone());
+                podcast.audio_extension = episode.audio_extension().to_owned();
+                let _: Option<Podcast> = self
+                    .db
+                    .upsert(RecordId::new("podcast", episode_id.to_owned()))
+                    .content(podcast.clone())
+                    .await
+                    .map_err(database_error)?;
+                fresh_url
+            }
+        };
+
+        let download_report = Arc::clone(&report);
+        let temp_audio = xiaoyuzhou::download_audio_to_temp(
+            &client,
+            &audio_url,
+            &podcast.audio_extension,
+            move |bytes, total| download_report(TranscribeProgress::Downloading { bytes, total }),
+        )
+        .await?;
+
+        let context = TranscribeContext {
+            title: podcast.title.clone(),
+            author: podcast.author.clone(),
+            show_title: podcast.show_title.clone(),
+            description: podcast.description.clone(),
+        };
+        let transcript = podcast_transcribe::transcribe_audio_file(
+            temp_audio,
+            podcast.audio_extension.clone(),
+            context,
+            api_key,
+            report,
+        )
+        .await?;
+
+        let updated: Vec<Podcast> = self
+            .db
+            .query("UPDATE $record SET transcript = $transcript RETURN AFTER;")
+            .bind(("record", RecordId::new("podcast", episode_id.to_owned())))
+            .bind(("transcript", transcript))
+            .await
+            .and_then(|mut response| response.take(0))
+            .map_err(database_error)?;
+        updated
+            .into_iter()
+            .next()
+            .ok_or_else(|| "这期播客已从书库删除。".into())
     }
 
     pub async fn import<F>(
@@ -477,12 +546,6 @@ impl Library {
             chapters,
         })
     }
-}
-
-async fn cached_audio_exists(cache: &Path, podcast: &Podcast) -> bool {
-    tokio::fs::metadata(cache.join(podcast.audio_filename()))
-        .await
-        .is_ok_and(|entry| entry.is_file() && entry.len() > 0)
 }
 
 fn validate_id(id: &str) -> Result<(), String> {

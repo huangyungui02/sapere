@@ -1,4 +1,6 @@
 use std::{
+    fs::File,
+    io::{Seek, SeekFrom},
     path::Path,
     time::{Duration, Instant},
 };
@@ -22,6 +24,10 @@ pub(crate) struct Episode {
 }
 
 impl Episode {
+    pub fn audio_url(&self) -> &str {
+        self.audio_url.as_str()
+    }
+
     pub fn audio_extension(&self) -> &'static str {
         self.format.extension()
     }
@@ -36,6 +42,14 @@ enum AudioFormat {
 impl AudioFormat {
     fn from_url(url: &Url) -> Option<Self> {
         let extension = Path::new(url.path()).extension()?.to_str()?;
+        match extension.to_ascii_lowercase().as_str() {
+            "m4a" => Some(Self::M4a),
+            "mp3" => Some(Self::Mp3),
+            _ => None,
+        }
+    }
+
+    fn from_extension(extension: &str) -> Option<Self> {
         match extension.to_ascii_lowercase().as_str() {
             "m4a" => Some(Self::M4a),
             "mp3" => Some(Self::Mp3),
@@ -218,15 +232,23 @@ fn parse_episode(page: &str) -> Result<Episode, String> {
     })
 }
 
-pub(crate) async fn download_audio(
+pub(crate) async fn download_audio_to_temp(
     client: &Client,
-    episode: &Episode,
-    path: &Path,
+    audio_url: &str,
+    extension: &str,
     mut report: impl FnMut(u64, Option<u64>),
-) -> Result<(), String> {
+) -> Result<File, String> {
+    let url = Url::parse(audio_url).map_err(|_| "无效的播客音频地址。".to_owned())?;
+    if !is_audio_cdn(&url) {
+        return Err("不支持的播客音频来源地址。".into());
+    }
+    let format = AudioFormat::from_extension(extension)
+        .or_else(|| AudioFormat::from_url(&url))
+        .ok_or("不支持的播客音频格式。")?;
+
     report(0, None);
     let mut response = client
-        .get(episode.audio_url.clone())
+        .get(url)
         .send()
         .await
         .map_err(|error| format!("无法下载音频：{error}"))?;
@@ -241,16 +263,14 @@ pub(crate) async fn download_audio(
         .get(CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
         .unwrap_or_default();
-    if !episode.format.accepts_content_type(content_type) {
+    if !format.accepts_content_type(content_type) {
         return Err("音频地址返回了与文件格式不符的内容。".into());
     }
     let total = response.content_length();
     report(0, total);
-    let directory = path.parent().ok_or("无法确定音频保存位置。")?;
-    let (file, temporary_path) = tempfile::NamedTempFile::new_in(directory)
-        .map_err(|error| format!("无法创建临时音频文件：{error}"))?
-        .into_parts();
-    let mut file = tokio::fs::File::from_std(file);
+    let temp = tempfile::tempfile()
+        .map_err(|error| format!("无法创建临时音频文件：{error}"))?;
+    let mut file = tokio::fs::File::from_std(temp);
     let mut bytes = 0;
     let mut last_report = Instant::now();
     while let Some(chunk) = response
@@ -270,14 +290,15 @@ pub(crate) async fn download_audio(
     if bytes == 0 || total.is_some_and(|total| bytes != total) {
         return Err("下载的音频不完整，请重试。".into());
     }
+    report(bytes, total);
     file.flush()
         .await
         .map_err(|error| format!("无法写入音频：{error}"))?;
-    drop(file);
-    temporary_path
-        .persist(path)
-        .map_err(|error| format!("无法保存音频：{error}"))?;
-    Ok(())
+    let mut std_file = file.into_std().await;
+    std_file
+        .seek(SeekFrom::Start(0))
+        .map_err(|error| format!("无法重置临时音频位置：{error}"))?;
+    Ok(std_file)
 }
 
 #[cfg(test)]

@@ -2,7 +2,7 @@
   import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
   import { onMount } from "svelte";
   import { BookOpen, BookOpenText, CodeXml, LibraryBig, List, Plus, Podcast, Sparkles, Trash2 } from "@lucide/svelte";
-  import PodcastEpisode, { type PodcastItem, type PodcastPreview } from "#lib/components/podcast-episode.svelte";
+  import PodcastEpisode, { type PodcastItem } from "#lib/components/podcast-episode.svelte";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
   import { renderMarkdown } from "#lib/markdown.js";
@@ -18,10 +18,15 @@
     ai_chapter_plan: boolean | null;
   };
 
+  type TranscribeProgress =
+    | { stage: "downloading"; bytes: number; total: number | null }
+    | { stage: "splitting"; chunks: number }
+    | { stage: "transcribing"; completed: number; total: number };
+
   let books = $state.raw<Book[]>([]);
   let podcasts = $state.raw<PodcastItem[]>([]);
   let preview = $state.raw<Preview | null>(null);
-  let podcast = $state.raw<PodcastPreview | null>(null);
+  let podcast = $state.raw<PodcastItem | null>(null);
   let selected = $state<number | null>(null);
   let showSource = $state(false);
   let pending = $state<string | null>(null);
@@ -77,17 +82,8 @@
   async function loadPodcast(source: { url: string } | { episodeId: string }) {
     const importing = "url" in source;
     await run(importing ? "正在读取小宇宙单集…" : "正在打开播客…", async () => {
-      if ("episodeId" in source && source.episodeId !== podcast?.episode_id) {
-        const entry = podcasts.find((item) => item.episode_id === source.episodeId);
-        if (entry) showPodcast({ ...entry, audio_url: null });
-      }
-      const progress = new Channel<{ bytes: number; total: number | null }>(({ bytes, total }) => {
-        const downloaded = (bytes / 1_000_000).toFixed(1);
-        const size = total ? `${downloaded} / ${(total / 1_000_000).toFixed(1)} MB` : `${downloaded} MB`;
-        pending = `正在缓存播客音频… ${size}`;
-      });
       const command = importing ? "import_podcast" : "open_podcast";
-      showPodcast(await invoke<PodcastPreview>(command, { ...source, progress }));
+      showPodcast(await invoke<PodcastItem>(command, source));
       if (importing) {
         showPodcastAudio = false;
         podcastUrl = "";
@@ -96,7 +92,29 @@
     });
   }
 
-  function showPodcast(episode: PodcastPreview) {
+  async function transcribePodcast(episode: PodcastItem) {
+    await run("正在准备转录播客…", async () => {
+      const progress = new Channel<TranscribeProgress>((update) => {
+        if (update.stage === "downloading") {
+          const downloaded = (update.bytes / 1_000_000).toFixed(1);
+          const size = update.total ? `${downloaded} / ${(update.total / 1_000_000).toFixed(1)} MB` : `${downloaded} MB`;
+          pending = `正在下载播客音频… ${size}`;
+        } else if (update.stage === "splitting") {
+          pending = `正在切分音频（已切分 ${update.chunks} 段）…`;
+        } else {
+          pending = `正在转录播客（已完成 ${update.completed}/${update.total} 段）…`;
+        }
+      });
+      const updated = await invoke<PodcastItem>("transcribe_podcast", {
+        episodeId: episode.episode_id,
+        progress,
+      });
+      showPodcast(updated);
+      await refreshPodcasts();
+    });
+  }
+
+  function showPodcast(episode: PodcastItem) {
     podcast = episode;
     preview = null;
     confirmDelete = false;
@@ -601,7 +619,11 @@
         </section>
       {:else if podcast}
         {#key podcast.episode_id}
-          <PodcastEpisode episode={podcast} loading={!!pending} />
+          <PodcastEpisode
+            episode={podcast}
+            loading={!!pending}
+            onTranscribe={() => podcast && transcribePodcast(podcast)}
+          />
         {/key}
       {:else}
         <div class="grid min-h-0 flex-1 place-items-center overflow-auto p-6 text-center">
