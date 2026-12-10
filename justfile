@@ -35,3 +35,6 @@ dev:
     done
 
     pnpm tauri dev
+
+build *args:
+    pnpm tauri build {{args}}
