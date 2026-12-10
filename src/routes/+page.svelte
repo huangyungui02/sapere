@@ -9,6 +9,7 @@
   import SettingsDialog from "#lib/components/settings-dialog.svelte";
   import StatusToast from "#lib/components/status-toast.svelte";
   import { Button } from "#lib/components/ui/button/index.js";
+  import * as Dialog from "#lib/components/ui/dialog/index.js";
   import type {
     Book,
     BookPreview,
@@ -28,6 +29,7 @@
   let notice = $state("");
   let podcastDialogOpen = $state(false);
   let settingsDialogOpen = $state(false);
+  let deleteTarget = $state<{ kind: "book" | "podcast"; id: string; title: string } | null>(null);
   let epubPicker: HTMLInputElement;
 
   const librarySelection = $derived(
@@ -167,9 +169,42 @@
   async function deleteBook(bookId: string) {
     await run("正在删除书籍…", async () => {
       await invoke("delete_book", { bookId });
-      preview = null;
+      if (preview?.book_id === bookId) preview = null;
       await refreshBooks();
     });
+  }
+
+  async function deletePodcast(episodeId: string) {
+    await run("正在删除播客…", async () => {
+      await invoke("delete_podcast", { episodeId });
+      if (podcast?.episode_id === episodeId) podcast = null;
+      await refreshPodcasts();
+    });
+  }
+
+  async function confirmDeleteTarget() {
+    const target = deleteTarget;
+    if (!target || pending !== null) return;
+    deleteTarget = null;
+    if (target.kind === "book") {
+      await deleteBook(target.id);
+    } else {
+      await deletePodcast(target.id);
+    }
+  }
+
+  function handleWindowContextMenu(event: MouseEvent) {
+    if (event.defaultPrevented) return;
+    const target = event.target;
+    if (
+      target instanceof HTMLInputElement ||
+      target instanceof HTMLTextAreaElement ||
+      (target instanceof HTMLElement && target.isContentEditable)
+    ) {
+      return;
+    }
+    if (window.getSelection()?.toString().trim()) return;
+    event.preventDefault();
   }
 
   async function analyzeChapters(book: BookPreview) {
@@ -236,6 +271,8 @@
   <title>Sapere</title>
 </svelte:head>
 
+<svelte:window oncontextmenu={handleWindowContextMenu} />
+
 <main class="flex h-dvh min-w-0 flex-col overflow-hidden bg-background">
   <header class="flex h-14 shrink-0 items-center justify-between gap-4 border-b px-4 sm:px-6">
     <div class="flex items-center gap-2.5">
@@ -291,6 +328,9 @@
       busy={!!pending}
       onSelectBook={(bookId) => void openBook(bookId)}
       onSelectPodcast={(episodeId) => void loadPodcast({ episodeId })}
+      onDeleteBook={(book) => (deleteTarget = { kind: "book", id: book.book_id, title: book.title })}
+      onDeletePodcast={(episode) =>
+        (deleteTarget = { kind: "podcast", id: episode.episode_id, title: episode.title })}
       onOpenSettings={() => (settingsDialogOpen = true)}
     />
 
@@ -352,7 +392,6 @@
             bind:selected={selectedChapter}
             busy={!!pending}
             onAnalyze={(book) => void analyzeChapters(book)}
-            onDelete={(bookId) => void deleteBook(bookId)}
           />
         {/key}
       {:else if podcast}
@@ -393,5 +432,33 @@
   onSave={saveApiKey}
   onClear={clearApiKey}
 />
+
+<Dialog.Root
+  open={deleteTarget !== null}
+  onOpenChange={(open) => {
+    if (!open) deleteTarget = null;
+  }}
+>
+  <Dialog.Content class="sm:max-w-sm">
+    <Dialog.Header>
+      <Dialog.Title>{deleteTarget?.kind === "book" ? "删除书籍" : "删除播客"}</Dialog.Title>
+      <Dialog.Description>
+        {#if deleteTarget?.kind === "book"}
+          确定删除「{deleteTarget.title}」及其所有章节和图片？此操作不可撤销。
+        {:else if deleteTarget}
+          确定删除「{deleteTarget.title}」及其转录文本？此操作不可撤销。
+        {/if}
+      </Dialog.Description>
+    </Dialog.Header>
+    <Dialog.Footer>
+      <Button type="button" variant="outline" disabled={!!pending} onclick={() => (deleteTarget = null)}>
+        取消
+      </Button>
+      <Button type="button" variant="destructive" disabled={!!pending} onclick={() => void confirmDeleteTarget()}>
+        确认删除
+      </Button>
+    </Dialog.Footer>
+  </Dialog.Content>
+</Dialog.Root>
 
 <StatusToast {pending} {notice} onDismissNotice={() => (notice = "")} />

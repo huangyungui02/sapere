@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { CodeXml, List, Sparkles, Trash2 } from "@lucide/svelte";
+  import { CodeXml, List, Sparkles } from "@lucide/svelte";
   import { Button } from "#lib/components/ui/button/index.js";
   import { renderMarkdown } from "#lib/markdown.js";
   import type { BookPreview } from "#lib/types.js";
@@ -9,17 +9,14 @@
     selected = $bindable<number | null>(null),
     busy,
     onAnalyze,
-    onDelete,
   }: {
     book: BookPreview;
     selected: number | null;
     busy: boolean;
     onAnalyze: (book: BookPreview) => void;
-    onDelete: (bookId: string) => void;
   } = $props();
 
   let showSource = $state(false);
-  let confirmDelete = $state(false);
   let reader = $state<HTMLElement>();
 
   const chapter = $derived(selected === null ? undefined : book.chapters[selected]);
@@ -115,7 +112,7 @@
             <Button
               variant="outline"
               size="sm"
-              disabled={busy || confirmDelete}
+              disabled={busy}
               aria-describedby="gemini-details"
               onclick={() => onAnalyze(book)}
             >
@@ -136,30 +133,10 @@
               {showSource ? "查看预览" : "查看 Markdown"}
             </Button>
           {/if}
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label="删除书籍"
-            title="删除书籍"
-            disabled={busy || confirmDelete}
-            onclick={() => !busy && (confirmDelete = true)}
-          >
-            <Trash2 aria-hidden="true" />
-          </Button>
         </div>
       </div>
 
-      {#if confirmDelete}
-        <div class="mt-2.5 flex flex-wrap items-center gap-2 rounded-md border px-3 py-2 text-sm">
-          <p class="min-w-0 grow">删除这本书及其章节和图片？</p>
-          <Button variant="outline" size="sm" disabled={busy} onclick={() => (confirmDelete = false)}>
-            取消
-          </Button>
-          <Button variant="destructive" size="sm" disabled={busy} onclick={() => onDelete(book.book_id)}>
-            确认删除
-          </Button>
-        </div>
-      {:else if canSummarize}
+      {#if canSummarize}
         <p id="gemini-details" class="mt-1.5 text-xs text-muted-foreground">
           生成简介时，书名、作者和正文各章的摘要会发送给 Gemini。
         </p>

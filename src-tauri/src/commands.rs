@@ -107,6 +107,14 @@ pub(crate) async fn transcribe_podcast(
     library.transcribe_podcast(&episode_id, report).await
 }
 
+#[tauri::command]
+pub(crate) async fn delete_podcast(
+    episode_id: String,
+    library: State<'_, Library>,
+) -> Result<(), String> {
+    library.delete_podcast(&episode_id).await
+}
+
 fn read_epub_request(request: Request<'_>) -> Result<(Vec<u8>, String), String> {
     let filename = request
         .headers()

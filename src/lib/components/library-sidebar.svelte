@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { BookOpen, LibraryBig, Podcast, Settings } from "@lucide/svelte";
+  import { BookOpen, LibraryBig, Podcast, Settings, Trash2 } from "@lucide/svelte";
   import { Button } from "#lib/components/ui/button/index.js";
+  import * as ContextMenu from "#lib/components/ui/context-menu/index.js";
   import type { Book, PodcastItem, SettingsView } from "#lib/types.js";
 
   let {
@@ -12,6 +13,8 @@
     busy,
     onSelectBook,
     onSelectPodcast,
+    onDeleteBook,
+    onDeletePodcast,
     onOpenSettings,
   }: {
     books: Book[];
@@ -22,6 +25,8 @@
     busy: boolean;
     onSelectBook: (bookId: string) => void;
     onSelectPodcast: (episodeId: string) => void;
+    onDeleteBook: (book: Book) => void;
+    onDeletePodcast: (episode: PodcastItem) => void;
     onOpenSettings: () => void;
   } = $props();
 
@@ -51,22 +56,36 @@
       <ul class="flex flex-col gap-1">
         {#each books as book (book.book_id)}
           <li>
-            <Button
-              variant={activeBookId === book.book_id ? "secondary" : "ghost"}
-              class="h-auto w-full items-start justify-start gap-2.5 py-2.5 text-left whitespace-normal"
-              aria-current={activeBookId === book.book_id ? "true" : undefined}
-              title={book.title}
-              disabled={busy}
-              onclick={() => onSelectBook(book.book_id)}
-            >
-              <BookOpen class="mt-0.5 text-muted-foreground" data-icon="inline-start" aria-hidden="true" />
-              <span class="min-w-0 flex-1">
-                <span class="line-clamp-2 wrap-anywhere">{book.title}</span>
-                {#if book.authors.length}
-                  <span class="mt-0.5 block truncate text-xs font-normal text-muted-foreground">{book.authors.join("、")}</span>
-                {/if}
-              </span>
-            </Button>
+            <ContextMenu.Root>
+              <ContextMenu.Trigger class="block w-full">
+                <Button
+                  variant={activeBookId === book.book_id ? "secondary" : "ghost"}
+                  class="h-auto w-full items-start justify-start gap-2.5 py-2.5 text-left whitespace-normal"
+                  aria-current={activeBookId === book.book_id ? "true" : undefined}
+                  title={book.title}
+                  disabled={busy}
+                  onclick={() => onSelectBook(book.book_id)}
+                >
+                  <BookOpen class="mt-0.5 text-muted-foreground" data-icon="inline-start" aria-hidden="true" />
+                  <span class="min-w-0 flex-1">
+                    <span class="line-clamp-2 wrap-anywhere">{book.title}</span>
+                    {#if book.authors.length}
+                      <span class="mt-0.5 block truncate text-xs font-normal text-muted-foreground">{book.authors.join("、")}</span>
+                    {/if}
+                  </span>
+                </Button>
+              </ContextMenu.Trigger>
+              <ContextMenu.Content>
+                <ContextMenu.Item
+                  variant="destructive"
+                  disabled={busy}
+                  onSelect={() => onDeleteBook(book)}
+                >
+                  <Trash2 aria-hidden="true" />
+                  删除书籍
+                </ContextMenu.Item>
+              </ContextMenu.Content>
+            </ContextMenu.Root>
           </li>
         {/each}
       </ul>
@@ -77,24 +96,38 @@
       <ul class="flex flex-col gap-1">
         {#each podcasts as episode (episode.episode_id)}
           <li>
-            <Button
-              variant={activePodcastId === episode.episode_id ? "secondary" : "ghost"}
-              class="h-auto w-full items-start justify-start gap-2.5 py-2.5 text-left whitespace-normal"
-              aria-current={activePodcastId === episode.episode_id ? "true" : undefined}
-              title={episode.title}
-              disabled={busy}
-              onclick={() => onSelectPodcast(episode.episode_id)}
-            >
-              <Podcast class="mt-0.5 text-muted-foreground" data-icon="inline-start" aria-hidden="true" />
-              <span class="min-w-0 flex-1">
-                <span class="line-clamp-2 wrap-anywhere">{episode.title}</span>
-                {#if episode.author || episode.show_title}
-                  <span class="mt-0.5 block truncate text-xs font-normal text-muted-foreground">
-                    {episode.author || episode.show_title}
+            <ContextMenu.Root>
+              <ContextMenu.Trigger class="block w-full">
+                <Button
+                  variant={activePodcastId === episode.episode_id ? "secondary" : "ghost"}
+                  class="h-auto w-full items-start justify-start gap-2.5 py-2.5 text-left whitespace-normal"
+                  aria-current={activePodcastId === episode.episode_id ? "true" : undefined}
+                  title={episode.title}
+                  disabled={busy}
+                  onclick={() => onSelectPodcast(episode.episode_id)}
+                >
+                  <Podcast class="mt-0.5 text-muted-foreground" data-icon="inline-start" aria-hidden="true" />
+                  <span class="min-w-0 flex-1">
+                    <span class="line-clamp-2 wrap-anywhere">{episode.title}</span>
+                    {#if episode.author || episode.show_title}
+                      <span class="mt-0.5 block truncate text-xs font-normal text-muted-foreground">
+                        {episode.author || episode.show_title}
+                      </span>
+                    {/if}
                   </span>
-                {/if}
-              </span>
-            </Button>
+                </Button>
+              </ContextMenu.Trigger>
+              <ContextMenu.Content>
+                <ContextMenu.Item
+                  variant="destructive"
+                  disabled={busy}
+                  onSelect={() => onDeletePodcast(episode)}
+                >
+                  <Trash2 aria-hidden="true" />
+                  删除播客
+                </ContextMenu.Item>
+              </ContextMenu.Content>
+            </ContextMenu.Root>
           </li>
         {/each}
       </ul>

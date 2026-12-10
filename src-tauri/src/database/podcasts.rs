@@ -153,4 +153,19 @@ impl Library {
             .next()
             .ok_or_else(|| "这期播客已从书库删除。".into())
     }
+
+    pub async fn delete_podcast(&self, episode_id: &str) -> Result<(), String> {
+        if !xiaoyuzhou::is_episode_id(episode_id) {
+            return Err("无效的小宇宙单集 ID。".into());
+        }
+        let _import = self.podcast_import.lock().await;
+        let _access = self.access.lock().await;
+        self.db
+            .query("DELETE $record RETURN NONE;")
+            .bind(("record", RecordId::new("podcast", episode_id.to_owned())))
+            .await
+            .and_then(|response| response.check())
+            .map_err(database_error)?;
+        Ok(())
+    }
 }
