@@ -47,7 +47,13 @@ pub fn run() {
             commands::open_book,
             commands::analyze_chapter,
             commands::summarize_book,
-            commands::delete_book
+            commands::delete_book,
+            commands::list_points,
+            commands::update_point_status,
+            commands::delete_point,
+            commands::get_point_source,
+            commands::chat_point,
+            commands::clear_point_messages
         ])
         .build(tauri::generate_context!())
         .expect("error building Sapere")

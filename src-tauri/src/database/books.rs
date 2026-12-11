@@ -14,14 +14,14 @@ use crate::epub::{
     chapters::{self, Chapter},
 };
 
-use super::{Library, database_error};
+use super::{Library, database_error, points::build_book_points};
 
 #[derive(Clone, Serialize, SurrealValue)]
 #[surreal(crate = "surrealdb::types")]
 pub struct Book {
-    book_id: String,
-    title: String,
-    authors: Vec<String>,
+    pub(super) book_id: String,
+    pub(super) title: String,
+    pub(super) authors: Vec<String>,
     summary: Option<String>,
     text_characters: Option<u32>,
     ai_chapter_plan: Option<bool>,
@@ -30,9 +30,9 @@ pub struct Book {
 #[derive(Serialize)]
 pub struct BookPreview {
     #[serde(flatten)]
-    book: Book,
+    pub(super) book: Book,
     directory: PathBuf,
-    chapters: Vec<Chapter>,
+    pub(super) chapters: Vec<Chapter>,
 }
 
 #[derive(SurrealValue)]
@@ -189,7 +189,8 @@ impl Library {
             &chapter.markdown,
         )
         .await?;
-        self.save_chapter_analysis(chapter.id, analysis).await
+        self.save_chapter_analysis(chapter.id, &book, number, &chapter.title, analysis)
+            .await
     }
 
     pub async fn summarize_book(&self, book_id: &str) -> Result<String, String> {
@@ -238,6 +239,7 @@ impl Library {
         self.db
             .query(
                 "BEGIN;
+                 DELETE point WHERE source_kind = 'book' AND source_id = $book_id RETURN NONE;
                  DELETE chapter WHERE book_id = $book_id RETURN NONE;
                  DELETE $record RETURN NONE;
                  COMMIT;",
@@ -287,9 +289,12 @@ impl Library {
             .ok_or_else(|| "这本书已从书库删除。".into())
     }
 
-    async fn save_chapter_analysis(
+    pub(super) async fn save_chapter_analysis(
         &self,
         record: RecordId,
+        book: &Book,
+        chapter_number: u32,
+        chapter_title: &str,
         analysis: ChapterAnalysis,
     ) -> Result<ChapterAnalysis, String> {
         let _access = self.access.lock().await;
@@ -302,13 +307,44 @@ impl Library {
             .await
             .and_then(|mut response| response.take(0))
             .map_err(database_error)?;
-        updated
+        let saved = updated
             .into_iter()
             .next()
-            .ok_or_else(|| "该章节已从书库删除。".into())
+            .ok_or_else(|| "该章节已从书库删除。".to_owned())?;
+
+        let point_records = if saved.is_substantive {
+            build_book_points(
+                &book.book_id,
+                &book.title,
+                &book.authors,
+                chapter_number,
+                chapter_title,
+                &saved.points,
+            )
+        } else {
+            Vec::new()
+        };
+
+        self.db
+            .query(
+                "BEGIN;
+                 DELETE point WHERE source_kind = 'book' AND source_id = $book_id AND chapter_number = $chapter_number RETURN NONE;
+                 FOR $point IN $points {
+                     CREATE type::record('point', $point.point_id) CONTENT $point RETURN NONE;
+                 };
+                 COMMIT;",
+            )
+            .bind(("book_id", book.book_id.clone()))
+            .bind(("chapter_number", chapter_number))
+            .bind(("points", point_records))
+            .await
+            .and_then(|response| response.check())
+            .map_err(database_error)?;
+
+        Ok(saved)
     }
 
-    async fn find(&self, book_id: &str) -> Result<Option<Book>, String> {
+    pub(super) async fn find(&self, book_id: &str) -> Result<Option<Book>, String> {
         self.db
             .select(RecordId::new("book", book_id.to_owned()))
             .await
@@ -413,7 +449,7 @@ mod tests {
                     .unwrap()
                     .take(0)
                     .unwrap();
-                for (id, is_substantive, points, summary) in [
+                for (index, (id, is_substantive, points, summary)) in [
                     (
                         ids[0].clone(),
                         true,
@@ -421,10 +457,17 @@ mod tests {
                         "本章讨论练习和反馈之间的关系。",
                     ),
                     (ids[1].clone(), false, vec![], ""),
-                ] {
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    let chapter = &first.chapters[index];
                     library
                         .save_chapter_analysis(
                             id,
+                            &first.book,
+                            chapter.number,
+                            &chapter.title,
                             ChapterAnalysis {
                                 is_substantive,
                                 points,
@@ -486,7 +529,13 @@ mod tests {
                 assert!(!first.directory.exists());
                 assert!(
                     library
-                        .save_chapter_analysis(ids[0].clone(), analysis)
+                        .save_chapter_analysis(
+                            ids[0].clone(),
+                            &first.book,
+                            first.chapters[0].number,
+                            &first.chapters[0].title,
+                            analysis,
+                        )
                         .await
                         .is_err()
                 );

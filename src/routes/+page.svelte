@@ -6,6 +6,7 @@
   import BookReader from "#lib/components/book-reader.svelte";
   import LibrarySidebar from "#lib/components/library-sidebar.svelte";
   import PodcastEpisode from "#lib/components/podcast-episode.svelte";
+  import PointReview from "#lib/components/point-review.svelte";
   import SettingsDialog from "#lib/components/settings-dialog.svelte";
   import StatusToast from "#lib/components/status-toast.svelte";
   import { Button } from "#lib/components/ui/button/index.js";
@@ -16,14 +17,17 @@
     ChapterAnalysis,
     PodcastExtractProgress,
     PodcastItem,
+    PointItem,
     SettingsView,
   } from "#lib/types.js";
 
   let books = $state.raw<Book[]>([]);
   let podcasts = $state.raw<PodcastItem[]>([]);
+  let points = $state.raw<PointItem[]>([]);
   let settings = $state.raw<SettingsView | null>(null);
   let preview = $state.raw<BookPreview | null>(null);
   let podcast = $state.raw<PodcastItem | null>(null);
+  let reviewMode = $state(false);
   let selectedChapter = $state<number | null>(null);
   let pending = $state<string | null>(null);
   let notice = $state("");
@@ -33,13 +37,23 @@
   let epubPicker: HTMLInputElement;
 
   const librarySelection = $derived(
-    preview ? `book:${preview.book_id}` : podcast ? `podcast:${podcast.episode_id}` : "",
+    reviewMode
+      ? "review"
+      : preview
+        ? `book:${preview.book_id}`
+        : podcast
+          ? `podcast:${podcast.episode_id}`
+          : "",
+  );
+
+  const inboxPointCount = $derived(
+    points.reduce((count, item) => count + (item.status === "inbox" ? 1 : 0), 0),
   );
 
   onMount(() => {
     if (isTauri()) {
       void run("正在打开书库…", async () => {
-        await Promise.all([refreshBooks(), refreshPodcasts(), refreshSettings()]);
+        await Promise.all([refreshBooks(), refreshPodcasts(), refreshPoints(), refreshSettings()]);
       });
     }
   });
@@ -50,6 +64,10 @@
 
   async function refreshPodcasts() {
     podcasts = await invoke<PodcastItem[]>("list_podcasts");
+  }
+
+  async function refreshPoints() {
+    points = await invoke<PointItem[]>("list_points");
   }
 
   async function refreshSettings() {
@@ -112,7 +130,7 @@
           progress,
         });
         showPodcast(updated);
-        await refreshPodcasts();
+        await Promise.all([refreshPodcasts(), refreshPoints()]);
       } catch (error) {
         const refreshed = await invoke<PodcastItem>("open_podcast", {
           episodeId: episode.episode_id,
@@ -127,8 +145,28 @@
   }
 
   function showPodcast(episode: PodcastItem) {
+    reviewMode = false;
     podcast = episode;
     preview = null;
+  }
+
+  function openReview() {
+    reviewMode = true;
+    preview = null;
+    podcast = null;
+    if (isTauri() && pending === null) {
+      void refreshPoints().catch((error) => {
+        notice = error instanceof Error ? error.message : String(error);
+      });
+    }
+  }
+
+  function handlePointUpdated(updated: PointItem) {
+    points = points.map((item) => (item.point_id === updated.point_id ? updated : item));
+  }
+
+  function handlePointDeleted(pointId: string) {
+    points = points.filter((item) => item.point_id !== pointId);
   }
 
   async function chooseEpub(event: Event) {
@@ -155,6 +193,7 @@
   }
 
   function showBook(book: BookPreview) {
+    reviewMode = false;
     podcast = null;
     preview = book;
     selectedChapter =
@@ -167,8 +206,13 @@
 
   function selectLibraryItem(event: Event) {
     const picker = event.currentTarget as HTMLSelectElement;
-    const [kind, id] = picker.value.split(":");
+    const value = picker.value;
     picker.value = librarySelection;
+    if (value === "review") {
+      openReview();
+      return;
+    }
+    const [kind, id] = value.split(":");
     if (kind === "book") void openBook(id);
     if (kind === "podcast") void loadPodcast({ episodeId: id });
   }
@@ -183,7 +227,7 @@
     await run("正在删除书籍…", async () => {
       await invoke("delete_book", { bookId });
       if (preview?.book_id === bookId) preview = null;
-      await refreshBooks();
+      await Promise.all([refreshBooks(), refreshPoints()]);
     });
   }
 
@@ -191,7 +235,7 @@
     await run("正在删除播客…", async () => {
       await invoke("delete_podcast", { episodeId });
       if (podcast?.episode_id === episodeId) podcast = null;
-      await refreshPodcasts();
+      await Promise.all([refreshPodcasts(), refreshPoints()]);
     });
   }
 
@@ -253,6 +297,8 @@
           }
         }),
       );
+
+      await refreshPoints().catch(() => {});
 
       if (failures.length || currentBook.summary || !hasChapterSummaries(currentBook)) return;
       pending = "正在生成简介…";
@@ -337,8 +383,11 @@
       {podcasts}
       activeBookId={preview?.book_id ?? null}
       activePodcastId={podcast?.episode_id ?? null}
+      reviewActive={reviewMode}
+      {inboxPointCount}
       {settings}
       busy={!!pending}
+      onSelectReview={openReview}
       onSelectBook={(bookId) => void openBook(bookId)}
       onSelectPodcast={(episodeId) => void loadPodcast({ episodeId })}
       onDeleteBook={(book) => (deleteTarget = { kind: "book", id: book.book_id, title: book.title })}
@@ -348,36 +397,45 @@
     />
 
     <div class="flex min-h-0 min-w-0 flex-col overflow-hidden">
-      {#if books.length || podcasts.length || preview}
+      {#if books.length || podcasts.length || points.length || preview || reviewMode}
         <div class={["flex shrink-0 gap-2.5 border-b bg-muted/35 px-4 py-2 sm:px-6 lg:hidden", !preview && "md:hidden"]}>
-          {#if books.length || podcasts.length}
-            <label class="flex min-w-0 flex-1 items-center gap-2 md:hidden">
-              <span class="shrink-0 text-xs font-medium text-muted-foreground">书库</span>
-              <select
-                class="h-8 min-w-0 flex-1 truncate rounded-md border border-input bg-background px-2 text-sm focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50"
-                value={librarySelection}
-                disabled={!!pending}
-                onchange={selectLibraryItem}
-              >
-                <option value="" disabled>选择书籍或播客</option>
-                {#if books.length}
-                  <optgroup label="书籍">
-                    {#each books as book (book.book_id)}
-                      <option value={`book:${book.book_id}`}>{book.title}</option>
-                    {/each}
-                  </optgroup>
-                {/if}
-                {#if podcasts.length}
-                  <optgroup label="播客">
-                    {#each podcasts as episode (episode.episode_id)}
-                      <option value={`podcast:${episode.episode_id}`}>{episode.title}</option>
-                    {/each}
-                  </optgroup>
-                {/if}
-              </select>
-            </label>
-          {/if}
-          {#if preview}
+          <label class="flex min-w-0 flex-1 items-center gap-2 md:hidden">
+            <span class="shrink-0 text-xs font-medium text-muted-foreground">导航</span>
+            <select
+              class="h-8 min-w-0 flex-1 truncate rounded-md border border-input bg-background px-2 text-sm focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50"
+              value={librarySelection}
+              disabled={!!pending}
+              onchange={selectLibraryItem}
+            >
+              <option value="" disabled>选择页面</option>
+              <option value="review">
+                认知回顾{inboxPointCount > 0 ? `（${inboxPointCount}）` : ""}
+              </option>
+              {#if books.length}
+                <optgroup label="书籍">
+                  {#each books as book (book.book_id)}
+                    <option value={`book:${book.book_id}`}>{book.title}</option>
+                  {/each}
+                </optgroup>
+              {/if}
+              {#if podcasts.length}
+                <optgroup label="播客">
+                  {#each podcasts as episode (episode.episode_id)}
+                    <option value={`podcast:${episode.episode_id}`}>{episode.title}</option>
+                  {/each}
+                </optgroup>
+              {/if}
+            </select>
+          </label>
+          {#if reviewMode}
+        <PointReview
+          {points}
+          busy={!!pending}
+          onPointUpdated={handlePointUpdated}
+          onPointDeleted={handlePointDeleted}
+          onError={(message) => (notice = message)}
+        />
+      {:else if preview}
             <label class="flex min-w-0 flex-1 items-center gap-2">
               <span class="shrink-0 text-xs font-medium text-muted-foreground">章节</span>
               <select
@@ -398,7 +456,15 @@
         </div>
       {/if}
 
-      {#if preview}
+      {#if reviewMode}
+        <PointReview
+          {points}
+          busy={!!pending}
+          onPointUpdated={handlePointUpdated}
+          onPointDeleted={handlePointDeleted}
+          onError={(message) => (notice = message)}
+        />
+      {:else if preview}
         {#key preview.book_id}
           <BookReader
             book={preview}

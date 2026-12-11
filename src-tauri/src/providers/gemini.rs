@@ -37,6 +37,12 @@ pub(crate) struct UploadedFile {
     pub(crate) mime_type: String,
 }
 
+#[derive(Clone, Debug)]
+pub(crate) struct ChatTurn {
+    pub(crate) role: &'static str,
+    pub(crate) text: String,
+}
+
 #[derive(Clone)]
 pub(crate) struct GeminiClient {
     http: Client,
@@ -292,6 +298,96 @@ impl GeminiClient {
         Err(last_error)
     }
 
+    pub(crate) async fn stream_chat<F>(
+        &self,
+        model: &str,
+        system_instruction: &str,
+        turns: &[ChatTurn],
+        thinking: ThinkingLevel,
+        timeout: Duration,
+        mut on_delta: F,
+    ) -> Result<String, String>
+    where
+        F: FnMut(&str) + Send,
+    {
+        let contents: Vec<Value> = turns
+            .iter()
+            .map(|turn| {
+                json!({
+                    "role": turn.role,
+                    "parts": [{ "text": turn.text }]
+                })
+            })
+            .collect();
+        let payload = json!({
+            "systemInstruction": {
+                "parts": [{ "text": system_instruction }]
+            },
+            "contents": contents,
+            "generationConfig": {
+                "thinkingConfig": {
+                    "thinkingLevel": thinking.as_str()
+                }
+            }
+        })
+        .to_string();
+
+        let url = format!("{BASE_URL}/v1beta/models/{model}:streamGenerateContent?alt=sse");
+        let mut resp = tokio::time::timeout(
+            timeout,
+            self.http
+                .post(&url)
+                .header("x-goog-api-key", &self.api_key)
+                .header("Content-Type", "application/json")
+                .body(payload)
+                .send(),
+        )
+        .await
+        .map_err(|_| "Gemini 对话请求超时。".to_owned())?
+        .map_err(|_| "无法连接到 Gemini。请检查网络后重试。".to_owned())?;
+
+        let status = resp.status();
+        if !status.is_success() {
+            let _ = resp.text().await;
+            return Err(http_error(status, "对话"));
+        }
+
+        let mut raw_buf = Vec::new();
+        let mut full_text = String::new();
+        let mut finish_reason: Option<String> = None;
+
+        loop {
+            let chunk = tokio::time::timeout(timeout, resp.chunk())
+                .await
+                .map_err(|_| "Gemini 对话响应超时。".to_owned())?
+                .map_err(|_| "读取 Gemini 对话响应失败。".to_owned())?;
+            let Some(bytes) = chunk else {
+                break;
+            };
+            raw_buf.extend_from_slice(&bytes);
+            while let Some(pos) = raw_buf.iter().position(|&b| b == b'\n') {
+                let line_bytes: Vec<u8> = raw_buf.drain(..=pos).collect();
+                let line = String::from_utf8_lossy(&line_bytes);
+                process_sse_line(&line, &mut full_text, &mut finish_reason, &mut on_delta)?;
+            }
+        }
+        if !raw_buf.is_empty() {
+            let line = String::from_utf8_lossy(&raw_buf);
+            process_sse_line(&line, &mut full_text, &mut finish_reason, &mut on_delta)?;
+        }
+
+        let trimmed = full_text.trim().to_owned();
+        if trimmed.is_empty() {
+            if let Some(reason) = finish_reason.as_deref()
+                && reason != "STOP"
+            {
+                return Err(format!("Gemini 未能返回对话内容（{reason}）。"));
+            }
+            return Err("Gemini 未返回对话内容。".into());
+        }
+        Ok(trimmed)
+    }
+
     pub(crate) async fn delete_file(&self, name: &str) {
         let _ = self
             .http
@@ -300,6 +396,51 @@ impl GeminiClient {
             .send()
             .await;
     }
+}
+
+fn process_sse_line<F>(
+    line: &str,
+    full_text: &mut String,
+    finish_reason: &mut Option<String>,
+    on_delta: &mut F,
+) -> Result<(), String>
+where
+    F: FnMut(&str),
+{
+    let trimmed = line.trim();
+    let Some(data) = trimmed.strip_prefix("data:") else {
+        return Ok(());
+    };
+    let data = data.trim();
+    if data.is_empty() || data == "[DONE]" {
+        return Ok(());
+    }
+    let value: Value =
+        serde_json::from_str(data).map_err(|_| "Gemini 返回了无效的流式响应。".to_owned())?;
+    let Some(candidate) = value.pointer("/candidates/0") else {
+        return Ok(());
+    };
+    if let Some(reason) = candidate.get("finishReason").and_then(Value::as_str) {
+        *finish_reason = Some(reason.to_owned());
+    }
+    let Some(parts) = candidate
+        .pointer("/content/parts")
+        .and_then(Value::as_array)
+    else {
+        return Ok(());
+    };
+    for part in parts {
+        if part.get("thought").and_then(Value::as_bool) == Some(true) {
+            continue;
+        }
+        if let Some(piece) = part.get("text").and_then(Value::as_str)
+            && !piece.is_empty()
+        {
+            full_text.push_str(piece);
+            on_delta(piece);
+        }
+    }
+    Ok(())
 }
 
 fn parse_generate_content(body: &str, require_stop: bool) -> Result<String, String> {

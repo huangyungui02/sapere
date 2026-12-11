@@ -57,3 +57,51 @@ export type SettingsView = {
   masked_gemini_api_key: string | null;
   has_env_gemini_api_key: boolean;
 };
+
+export type PointStatus = "inbox" | "useful" | "skipped";
+
+export type PointMessage = {
+  role: "user" | "assistant";
+  content: string;
+  created_at: number;
+};
+
+export type PointItem = {
+  point_id: string;
+  source_kind: "book" | "podcast";
+  source_id: string;
+  chapter_number: number | null;
+  source_title: string;
+  source_subtitle: string | null;
+  source_creator: string | null;
+  content: string;
+  status: PointStatus;
+  position: number;
+  created_at: number;
+  reviewed_at: number | null;
+  messages: PointMessage[];
+};
+
+export type PointSource =
+  | {
+      kind: "book_chapter";
+      book_id: string;
+      book_title: string;
+      authors: string[];
+      directory: string;
+      chapter_number: number;
+      chapter_title: string;
+      markdown: string;
+    }
+  | {
+      kind: "podcast";
+      episode_id: string;
+      title: string;
+      show_title: string | null;
+      author: string | null;
+      transcript: TranscriptSegment[];
+    };
+
+export type PointChatDelta = {
+  delta: string;
+};

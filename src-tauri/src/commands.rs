@@ -6,7 +6,7 @@ use tauri::{
 };
 
 use crate::{
-    database::{Book, BookPreview, Library, Podcast, SettingsView},
+    database::{Book, BookPreview, Library, Podcast, Point, PointChatDelta, PointSource, SettingsView},
     epub::{analysis, chapters},
     podcast::ExtractProgress,
 };
@@ -113,6 +113,57 @@ pub(crate) async fn delete_podcast(
     library: State<'_, Library>,
 ) -> Result<(), String> {
     library.delete_podcast(&episode_id).await
+}
+
+#[tauri::command]
+pub(crate) async fn list_points(library: State<'_, Library>) -> Result<Vec<Point>, String> {
+    library.list_points().await
+}
+
+#[tauri::command]
+pub(crate) async fn update_point_status(
+    point_id: String,
+    status: String,
+    library: State<'_, Library>,
+) -> Result<Point, String> {
+    library.update_point_status(&point_id, &status).await
+}
+
+#[tauri::command]
+pub(crate) async fn delete_point(
+    point_id: String,
+    library: State<'_, Library>,
+) -> Result<(), String> {
+    library.delete_point(&point_id).await
+}
+
+#[tauri::command]
+pub(crate) async fn get_point_source(
+    point_id: String,
+    library: State<'_, Library>,
+) -> Result<PointSource, String> {
+    library.get_point_source(&point_id).await
+}
+
+#[tauri::command]
+pub(crate) async fn chat_point(
+    point_id: String,
+    message: String,
+    stream: Channel<PointChatDelta>,
+    library: State<'_, Library>,
+) -> Result<Point, String> {
+    let on_delta = Arc::new(move |delta| {
+        let _ = stream.send(delta);
+    });
+    library.chat_point(&point_id, &message, on_delta).await
+}
+
+#[tauri::command]
+pub(crate) async fn clear_point_messages(
+    point_id: String,
+    library: State<'_, Library>,
+) -> Result<Point, String> {
+    library.clear_point_messages(&point_id).await
 }
 
 fn read_epub_request(request: Request<'_>) -> Result<(Vec<u8>, String), String> {

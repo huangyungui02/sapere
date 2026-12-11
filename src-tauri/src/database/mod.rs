@@ -1,5 +1,6 @@
 mod books;
 mod podcasts;
+mod points;
 mod settings;
 
 use std::{
@@ -18,6 +19,7 @@ use tauri::async_runtime::Mutex;
 
 pub use books::{Book, BookPreview};
 pub(crate) use podcasts::Podcast;
+pub(crate) use points::{Point, PointChatDelta, PointSource};
 pub(crate) use settings::SettingsView;
 
 pub struct Library {
@@ -25,6 +27,7 @@ pub struct Library {
     pub(super) books: PathBuf,
     pub(super) access: Mutex<()>,
     pub(super) analysis_locks: Mutex<HashMap<(String, Option<u32>), Weak<Mutex<()>>>>,
+    pub(super) point_chat_locks: Mutex<HashMap<String, Weak<Mutex<()>>>>,
     pub(super) podcast_import: Mutex<()>,
 }
 
@@ -59,8 +62,11 @@ impl Library {
             "DEFINE TABLE IF NOT EXISTS book;
              DEFINE TABLE IF NOT EXISTS chapter;
              DEFINE TABLE IF NOT EXISTS podcast;
+             DEFINE TABLE IF NOT EXISTS point;
              DEFINE TABLE IF NOT EXISTS setting;
-             DEFINE INDEX IF NOT EXISTS chapter_book ON chapter FIELDS book_id;",
+             DEFINE INDEX IF NOT EXISTS chapter_book ON chapter FIELDS book_id;
+             DEFINE INDEX IF NOT EXISTS point_source ON point FIELDS source_kind, source_id;
+             DEFINE INDEX IF NOT EXISTS point_status ON point FIELDS status;",
         )
         .await
         .and_then(|response| response.check())
@@ -70,6 +76,7 @@ impl Library {
             books: root.join("books"),
             access: Mutex::new(()),
             analysis_locks: Mutex::new(HashMap::new()),
+            point_chat_locks: Mutex::new(HashMap::new()),
             podcast_import: Mutex::new(()),
         })
     }
@@ -89,6 +96,17 @@ impl Library {
         let entry = locks
             .entry((book_id.to_owned(), chapter_number))
             .or_default();
+        entry.upgrade().unwrap_or_else(|| {
+            let lock = Arc::new(Mutex::new(()));
+            *entry = Arc::downgrade(&lock);
+            lock
+        })
+    }
+
+    pub(super) async fn point_chat_lock(&self, point_id: &str) -> Arc<Mutex<()>> {
+        let mut locks = self.point_chat_locks.lock().await;
+        locks.retain(|_, lock| lock.strong_count() > 0);
+        let entry = locks.entry(point_id.to_owned()).or_default();
         entry.upgrade().unwrap_or_else(|| {
             let lock = Arc::new(Mutex::new(()));
             *entry = Arc::downgrade(&lock);

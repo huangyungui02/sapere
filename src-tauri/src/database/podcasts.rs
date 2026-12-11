@@ -9,7 +9,7 @@ use crate::podcast::{
     format_transcript, transcribe, xiaoyuzhou,
 };
 
-use super::{Library, database_error};
+use super::{Library, database_error, points::build_podcast_points};
 
 #[derive(Clone, Serialize, SurrealValue)]
 #[surreal(crate = "surrealdb::types")]
@@ -192,11 +192,12 @@ impl Library {
             .ok_or_else(|| "这期播客已从书库删除。".into())
     }
 
-    async fn save_podcast_analysis(
+    pub(super) async fn save_podcast_analysis(
         &self,
         episode_id: &str,
         analysis: PodcastAnalysis,
     ) -> Result<Podcast, String> {
+        let _access = self.access.lock().await;
         let updated: Vec<Podcast> = self
             .db
             .query("UPDATE $record SET analysis = $analysis RETURN AFTER;")
@@ -205,10 +206,41 @@ impl Library {
             .await
             .and_then(|mut response| response.take(0))
             .map_err(database_error)?;
-        updated
+        let podcast = updated
             .into_iter()
             .next()
-            .ok_or_else(|| "这期播客已从书库删除。".into())
+            .ok_or_else(|| "这期播客已从书库删除。".to_owned())?;
+
+        let point_records = podcast
+            .analysis
+            .as_ref()
+            .map(|a| {
+                build_podcast_points(
+                    &podcast.episode_id,
+                    &podcast.title,
+                    podcast.show_title.as_deref(),
+                    podcast.author.as_deref(),
+                    &a.points,
+                )
+            })
+            .unwrap_or_default();
+
+        self.db
+            .query(
+                "BEGIN;
+                 DELETE point WHERE source_kind = 'podcast' AND source_id = $episode_id RETURN NONE;
+                 FOR $point IN $points {
+                     CREATE type::record('point', $point.point_id) CONTENT $point RETURN NONE;
+                 };
+                 COMMIT;",
+            )
+            .bind(("episode_id", podcast.episode_id.clone()))
+            .bind(("points", point_records))
+            .await
+            .and_then(|response| response.check())
+            .map_err(database_error)?;
+
+        Ok(podcast)
     }
 
     pub async fn delete_podcast(&self, episode_id: &str) -> Result<(), String> {
@@ -218,7 +250,13 @@ impl Library {
         let _import = self.podcast_import.lock().await;
         let _access = self.access.lock().await;
         self.db
-            .query("DELETE $record RETURN NONE;")
+            .query(
+                "BEGIN;
+                 DELETE point WHERE source_kind = 'podcast' AND source_id = $episode_id RETURN NONE;
+                 DELETE $record RETURN NONE;
+                 COMMIT;",
+            )
+            .bind(("episode_id", episode_id.to_owned()))
             .bind(("record", RecordId::new("podcast", episode_id.to_owned())))
             .await
             .and_then(|response| response.check())
