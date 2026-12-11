@@ -4,8 +4,9 @@ use serde::Serialize;
 use surrealdb::types::{RecordId, SurrealValue};
 
 use crate::podcast::{
-    transcribe::{self, TranscribeContext, TranscribeProgress},
-    xiaoyuzhou,
+    EpisodeContext, ExtractProgress,
+    analysis::{self, PodcastAnalysis},
+    transcribe, xiaoyuzhou,
 };
 
 use super::{Library, database_error};
@@ -22,6 +23,18 @@ pub(crate) struct Podcast {
     #[serde(skip)]
     pub(crate) audio_extension: String,
     pub(crate) transcript: Option<String>,
+    pub(crate) analysis: Option<PodcastAnalysis>,
+}
+
+impl Podcast {
+    fn context(&self) -> EpisodeContext {
+        EpisodeContext {
+            title: self.title.clone(),
+            author: self.author.clone(),
+            show_title: self.show_title.clone(),
+            description: self.description.clone(),
+        }
+    }
 }
 
 impl Library {
@@ -64,7 +77,8 @@ impl Library {
             description: episode.description.clone(),
             audio_url: Some(episode.audio_url().to_owned()),
             audio_extension: episode.audio_extension().to_owned(),
-            transcript: existing.and_then(|item| item.transcript),
+            transcript: existing.as_ref().and_then(|item| item.transcript.clone()),
+            analysis: existing.and_then(|item| item.analysis),
         };
         self.db
             .upsert(RecordId::new("podcast", episode_id))
@@ -85,10 +99,10 @@ impl Library {
         self.import_podcast(&xiaoyuzhou::source_url(episode_id)).await
     }
 
-    pub async fn transcribe_podcast(
+    pub async fn extract_podcast(
         &self,
         episode_id: &str,
-        report: Arc<dyn Fn(TranscribeProgress) + Send + Sync>,
+        report: Arc<dyn Fn(ExtractProgress) + Send + Sync>,
     ) -> Result<Podcast, String> {
         let api_key = self.resolve_gemini_api_key().await?;
         let _import = self.podcast_import.lock().await;
@@ -97,54 +111,95 @@ impl Library {
             .await?
             .ok_or("书库中没有这期播客。")?;
 
-        let client = xiaoyuzhou::podcast_client()?;
-        let audio_url = match podcast.audio_url.clone() {
-            Some(url) => url,
-            None => {
-                let url = xiaoyuzhou::episode_url(&xiaoyuzhou::source_url(episode_id))?;
-                let episode = xiaoyuzhou::fetch_episode(&client, url).await?;
-                let fresh_url = episode.audio_url().to_owned();
-                podcast.audio_url = Some(fresh_url.clone());
-                podcast.audio_extension = episode.audio_extension().to_owned();
-                let _: Option<Podcast> = self
-                    .db
-                    .upsert(RecordId::new("podcast", episode_id.to_owned()))
-                    .content(podcast.clone())
-                    .await
-                    .map_err(database_error)?;
-                fresh_url
-            }
+        let context = podcast.context();
+
+        let transcript = if podcast.analysis.is_none()
+            && let Some(existing) = podcast
+                .transcript
+                .as_deref()
+                .map(str::trim)
+                .filter(|text| !text.is_empty())
+        {
+            existing.to_owned()
+        } else {
+            let client = xiaoyuzhou::podcast_client()?;
+            let audio_url = match podcast.audio_url.clone() {
+                Some(url) => url,
+                None => {
+                    let url = xiaoyuzhou::episode_url(&xiaoyuzhou::source_url(episode_id))?;
+                    let episode = xiaoyuzhou::fetch_episode(&client, url).await?;
+                    let fresh_url = episode.audio_url().to_owned();
+                    podcast.audio_url = Some(fresh_url.clone());
+                    podcast.audio_extension = episode.audio_extension().to_owned();
+                    let _: Option<Podcast> = self
+                        .db
+                        .upsert(RecordId::new("podcast", episode_id.to_owned()))
+                        .content(podcast.clone())
+                        .await
+                        .map_err(database_error)?;
+                    fresh_url
+                }
+            };
+
+            let download_report = Arc::clone(&report);
+            let temp_audio = xiaoyuzhou::download_audio_to_temp(
+                &client,
+                &audio_url,
+                &podcast.audio_extension,
+                move |bytes, total| {
+                    download_report(ExtractProgress::Downloading { bytes, total })
+                },
+            )
+            .await?;
+
+            let transcript = transcribe::transcribe_audio_file(
+                temp_audio,
+                podcast.audio_extension.clone(),
+                &context,
+                api_key.clone(),
+                Arc::clone(&report),
+            )
+            .await?;
+
+            self.save_podcast_transcript(episode_id, &transcript)
+                .await?;
+            transcript
         };
 
-        let download_report = Arc::clone(&report);
-        let temp_audio = xiaoyuzhou::download_audio_to_temp(
-            &client,
-            &audio_url,
-            &podcast.audio_extension,
-            move |bytes, total| download_report(TranscribeProgress::Downloading { bytes, total }),
-        )
-        .await?;
+        report(ExtractProgress::Analyzing);
+        let analysis = analysis::analyze(api_key, &context, &transcript).await?;
+        self.save_podcast_analysis(episode_id, analysis).await
+    }
 
-        let context = TranscribeContext {
-            title: podcast.title.clone(),
-            author: podcast.author.clone(),
-            show_title: podcast.show_title.clone(),
-            description: podcast.description.clone(),
-        };
-        let transcript = transcribe::transcribe_audio_file(
-            temp_audio,
-            podcast.audio_extension.clone(),
-            context,
-            api_key,
-            report,
-        )
-        .await?;
-
+    async fn save_podcast_transcript(
+        &self,
+        episode_id: &str,
+        transcript: &str,
+    ) -> Result<Podcast, String> {
         let updated: Vec<Podcast> = self
             .db
-            .query("UPDATE $record SET transcript = $transcript RETURN AFTER;")
+            .query("UPDATE $record SET transcript = $transcript, analysis = NONE RETURN AFTER;")
             .bind(("record", RecordId::new("podcast", episode_id.to_owned())))
-            .bind(("transcript", transcript))
+            .bind(("transcript", transcript.to_owned()))
+            .await
+            .and_then(|mut response| response.take(0))
+            .map_err(database_error)?;
+        updated
+            .into_iter()
+            .next()
+            .ok_or_else(|| "这期播客已从书库删除。".into())
+    }
+
+    async fn save_podcast_analysis(
+        &self,
+        episode_id: &str,
+        analysis: PodcastAnalysis,
+    ) -> Result<Podcast, String> {
+        let updated: Vec<Podcast> = self
+            .db
+            .query("UPDATE $record SET analysis = $analysis RETURN AFTER;")
+            .bind(("record", RecordId::new("podcast", episode_id.to_owned())))
+            .bind(("analysis", analysis))
             .await
             .and_then(|mut response| response.take(0))
             .map_err(database_error)?;
@@ -167,5 +222,76 @@ impl Library {
             .and_then(|response| response.check())
             .map_err(database_error)?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn persists_and_clears_podcast_analysis() {
+        let runtime = crate::application_runtime().unwrap();
+        runtime
+            .block_on(runtime.spawn(async {
+                let directory = tempfile::tempdir().unwrap();
+                let library = Library::open(directory.path(), false).await.unwrap();
+                let episode_id = "66112233445566778899aabb";
+                let record = RecordId::new("podcast", episode_id.to_owned());
+
+                // Simulate a legacy podcast record created before `analysis` existed.
+                library
+                    .db
+                    .query(
+                        "CREATE $record CONTENT {
+                            episode_id: $episode_id,
+                            title: '测试播客',
+                            audio_extension: 'm4a'
+                        } RETURN NONE;",
+                    )
+                    .bind(("record", record))
+                    .bind(("episode_id", episode_id.to_owned()))
+                    .await
+                    .unwrap()
+                    .check()
+                    .unwrap();
+
+                let initial = library.find_podcast(episode_id).await.unwrap().unwrap();
+                assert!(initial.transcript.is_none());
+                assert!(initial.analysis.is_none());
+
+                let after_transcript = library
+                    .save_podcast_transcript(episode_id, "第一段转录文本。")
+                    .await
+                    .unwrap();
+                assert_eq!(after_transcript.transcript.as_deref(), Some("第一段转录文本。"));
+                assert!(after_transcript.analysis.is_none());
+
+                let expected_analysis = PodcastAnalysis {
+                    points: vec!["要点一".into(), "要点二".into()],
+                    summary: "播客核心摘要。".into(),
+                };
+                let after_analysis = library
+                    .save_podcast_analysis(episode_id, expected_analysis.clone())
+                    .await
+                    .unwrap();
+                assert_eq!(after_analysis.analysis, Some(expected_analysis.clone()));
+
+                let reopened = library.find_podcast(episode_id).await.unwrap().unwrap();
+                assert_eq!(reopened.analysis, Some(expected_analysis));
+
+                let re_transcribed = library
+                    .save_podcast_transcript(episode_id, "更新后的转录文本。")
+                    .await
+                    .unwrap();
+                assert_eq!(
+                    re_transcribed.transcript.as_deref(),
+                    Some("更新后的转录文本。")
+                );
+                assert!(re_transcribed.analysis.is_none());
+
+                library.shutdown().await.unwrap();
+            }))
+            .unwrap();
     }
 }

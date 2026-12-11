@@ -9,7 +9,6 @@ use std::{
 };
 
 use hound::{SampleFormat, WavSpec, WavWriter};
-use serde::Serialize;
 use symphonia::core::{
     audio::SampleBuffer,
     codecs::{CODEC_TYPE_NULL, DecoderOptions},
@@ -21,7 +20,10 @@ use symphonia::core::{
 };
 use tokio::{sync::Semaphore, task::JoinSet};
 
-use crate::providers::gemini::{GeminiClient, ThinkingLevel};
+use crate::{
+    podcast::{EpisodeContext, ExtractProgress},
+    providers::gemini::{GeminiClient, ThinkingLevel},
+};
 
 const TRANSCRIBE_MODEL: &str = "gemini-3-flash-preview";
 const MAX_CONCURRENT_CHUNKS: usize = 4;
@@ -29,21 +31,6 @@ const TARGET_SAMPLE_RATE: u32 = 16_000;
 const CHUNK_SECS: usize = 900; // 15 minutes
 const OVERLAP_SECS: usize = 10; // 10s overlap across adjacent chunks
 const MAX_DESCRIPTION_CHARS: usize = 800;
-
-#[derive(Clone, Serialize)]
-#[serde(tag = "stage", rename_all = "snake_case")]
-pub(crate) enum TranscribeProgress {
-    Downloading { bytes: u64, total: Option<u64> },
-    Splitting { chunks: usize },
-    Transcribing { completed: usize, total: usize },
-}
-
-pub(crate) struct TranscribeContext {
-    pub title: String,
-    pub author: Option<String>,
-    pub show_title: Option<String>,
-    pub description: Option<String>,
-}
 
 struct AudioChunk {
     index: usize,
@@ -54,9 +41,9 @@ struct AudioChunk {
 pub(crate) async fn transcribe_audio_file(
     source: File,
     extension: String,
-    context: TranscribeContext,
+    context: &EpisodeContext,
     api_key: String,
-    report: Arc<dyn Fn(TranscribeProgress) + Send + Sync>,
+    report: Arc<dyn Fn(ExtractProgress) + Send + Sync>,
 ) -> Result<String, String> {
     let split_report = Arc::clone(&report);
     let chunks = tokio::task::spawn_blocking(move || {
@@ -65,7 +52,7 @@ pub(crate) async fn transcribe_audio_file(
             &extension,
             CHUNK_SECS * TARGET_SAMPLE_RATE as usize,
             OVERLAP_SECS * TARGET_SAMPLE_RATE as usize,
-            |count| split_report(TranscribeProgress::Splitting { chunks: count }),
+            |count| split_report(ExtractProgress::Splitting { chunks: count }),
         )
     })
     .await
@@ -76,13 +63,13 @@ pub(crate) async fn transcribe_audio_file(
     }
 
     let total = chunks.len();
-    report(TranscribeProgress::Transcribing {
+    report(ExtractProgress::Transcribing {
         completed: 0,
         total,
     });
 
     let client = GeminiClient::new(api_key)?;
-    let prompt = Arc::new(build_prompt(&context));
+    let prompt = Arc::new(build_prompt(context));
     let semaphore = Arc::new(Semaphore::new(MAX_CONCURRENT_CHUNKS));
     let completed = Arc::new(AtomicUsize::new(0));
 
@@ -116,7 +103,7 @@ pub(crate) async fn transcribe_audio_file(
             client.delete_file(&active.name).await;
             let text = text?;
             let done = completed.fetch_add(1, Ordering::AcqRel) + 1;
-            report(TranscribeProgress::Transcribing {
+            report(ExtractProgress::Transcribing {
                 completed: done,
                 total,
             });
@@ -143,7 +130,7 @@ pub(crate) async fn transcribe_audio_file(
     Ok(merged)
 }
 
-fn build_prompt(context: &TranscribeContext) -> String {
+fn build_prompt(context: &EpisodeContext) -> String {
     let mut lines = vec![
         "请将这段播客音频完整、准确地逐字转录为文本。".to_owned(),
         "要求：".to_owned(),

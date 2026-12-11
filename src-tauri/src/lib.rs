@@ -41,7 +41,7 @@ pub fn run() {
             commands::import_podcast,
             commands::list_podcasts,
             commands::open_podcast,
-            commands::transcribe_podcast,
+            commands::extract_podcast,
             commands::delete_podcast,
             commands::list_books,
             commands::open_book,

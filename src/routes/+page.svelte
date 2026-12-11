@@ -14,9 +14,9 @@
     Book,
     BookPreview,
     ChapterAnalysis,
+    PodcastExtractProgress,
     PodcastItem,
     SettingsView,
-    TranscribeProgress,
   } from "#lib/types.js";
 
   let books = $state.raw<Book[]>([]);
@@ -89,9 +89,9 @@
     });
   }
 
-  async function transcribePodcast(episode: PodcastItem) {
-    await run("正在准备转录播客…", async () => {
-      const progress = new Channel<TranscribeProgress>((update) => {
+  async function extractPodcast(episode: PodcastItem) {
+    await run("正在准备提取要点…", async () => {
+      const progress = new Channel<PodcastExtractProgress>((update) => {
         if (update.stage === "downloading") {
           const downloaded = (update.bytes / 1_000_000).toFixed(1);
           const size = update.total
@@ -100,16 +100,29 @@
           pending = `正在下载播客音频… ${size}`;
         } else if (update.stage === "splitting") {
           pending = `正在切分音频（已切分 ${update.chunks} 段）…`;
-        } else {
+        } else if (update.stage === "transcribing") {
           pending = `正在转录播客（已完成 ${update.completed}/${update.total} 段）…`;
+        } else {
+          pending = "正在提取要点与摘要…";
         }
       });
-      const updated = await invoke<PodcastItem>("transcribe_podcast", {
-        episodeId: episode.episode_id,
-        progress,
-      });
-      showPodcast(updated);
-      await refreshPodcasts();
+      try {
+        const updated = await invoke<PodcastItem>("extract_podcast", {
+          episodeId: episode.episode_id,
+          progress,
+        });
+        showPodcast(updated);
+        await refreshPodcasts();
+      } catch (error) {
+        const refreshed = await invoke<PodcastItem>("open_podcast", {
+          episodeId: episode.episode_id,
+        }).catch(() => null);
+        if (refreshed) {
+          showPodcast(refreshed);
+          await refreshPodcasts().catch(() => {});
+        }
+        throw error;
+      }
     });
   }
 
@@ -399,7 +412,7 @@
           <PodcastEpisode
             episode={podcast}
             loading={!!pending}
-            onTranscribe={() => podcast && void transcribePodcast(podcast)}
+            onExtract={() => podcast && void extractPodcast(podcast)}
           />
         {/key}
       {:else}

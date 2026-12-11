@@ -6,11 +6,11 @@
   let {
     episode,
     loading,
-    onTranscribe,
+    onExtract,
   }: {
     episode: PodcastItem;
     loading: boolean;
-    onTranscribe: () => void;
+    onExtract: () => void;
   } = $props();
   let playbackFailed = $state(false);
   let copied = $state(false);
@@ -66,10 +66,10 @@
             variant="outline"
             size="sm"
             disabled={loading}
-            onclick={onTranscribe}
+            onclick={onExtract}
           >
             <Sparkles data-icon="inline-start" aria-hidden="true" />
-            {episode.transcript ? "重新转录" : "转录播客"}
+            {episode.analysis ? "重新提取" : "提取要点"}
           </Button>
         </div>
       </header>
@@ -91,6 +91,30 @@
         </div>
       {:else if !loading}
         <p class="text-sm text-muted-foreground">音频暂不可播放。可从左侧重新打开这期播客。</p>
+      {/if}
+
+      {#if episode.analysis?.summary}
+        <section aria-labelledby="episode-summary-title" class="flex flex-col gap-3 border-t pt-6">
+          <h3 id="episode-summary-title" class="text-lg font-semibold">摘要</h3>
+          <p class="wrap-anywhere whitespace-pre-line text-base/7">{episode.analysis.summary}</p>
+        </section>
+      {/if}
+
+      {#if episode.analysis?.points.length}
+        <aside
+          aria-labelledby="episode-points-title"
+          class="rounded-xl border bg-muted/40 px-4 py-4 sm:px-5"
+        >
+          <h3 id="episode-points-title" class="mb-2.5 flex items-center gap-2 text-sm font-semibold">
+            <Sparkles size={15} class="text-muted-foreground" aria-hidden="true" />
+            核心要点
+          </h3>
+          <ul class="flex list-disc flex-col gap-2 ps-5 text-sm leading-relaxed wrap-anywhere marker:text-muted-foreground">
+            {#each episode.analysis.points as point, index (`${index}:${point}`)}
+              <li>{point}</li>
+            {/each}
+          </ul>
+        </aside>
       {/if}
 
       {#if episode.description}

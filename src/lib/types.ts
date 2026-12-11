@@ -25,6 +25,11 @@ export type BookPreview = Book & {
   ai_chapter_plan: boolean | null;
 };
 
+export type PodcastAnalysis = {
+  points: string[];
+  summary: string;
+};
+
 export type PodcastItem = {
   episode_id: string;
   title: string;
@@ -33,12 +38,14 @@ export type PodcastItem = {
   description: string | null;
   audio_url: string | null;
   transcript: string | null;
+  analysis: PodcastAnalysis | null;
 };
 
-export type TranscribeProgress =
+export type PodcastExtractProgress =
   | { stage: "downloading"; bytes: number; total: number | null }
   | { stage: "splitting"; chunks: number }
-  | { stage: "transcribing"; completed: number; total: number };
+  | { stage: "transcribing"; completed: number; total: number }
+  | { stage: "analyzing" };
 
 export type SettingsView = {
   has_saved_gemini_api_key: boolean;

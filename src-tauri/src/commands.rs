@@ -8,7 +8,7 @@ use tauri::{
 use crate::{
     database::{Book, BookPreview, Library, Podcast, SettingsView},
     epub::{analysis, chapters},
-    podcast::transcribe::TranscribeProgress,
+    podcast::ExtractProgress,
 };
 
 #[tauri::command]
@@ -96,15 +96,15 @@ pub(crate) async fn open_podcast(
 }
 
 #[tauri::command]
-pub(crate) async fn transcribe_podcast(
+pub(crate) async fn extract_podcast(
     episode_id: String,
-    progress: Channel<TranscribeProgress>,
+    progress: Channel<ExtractProgress>,
     library: State<'_, Library>,
 ) -> Result<Podcast, String> {
     let report = Arc::new(move |update| {
         let _ = progress.send(update);
     });
-    library.transcribe_podcast(&episode_id, report).await
+    library.extract_podcast(&episode_id, report).await
 }
 
 #[tauri::command]
