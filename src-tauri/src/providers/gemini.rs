@@ -209,14 +209,19 @@ impl GeminiClient {
         Err("Gemini 处理音频切片超时。".into())
     }
 
-    pub(crate) async fn generate_from_file(
+    pub(crate) async fn generate_json_from_file<T: DeserializeOwned + JsonSchema>(
         &self,
         model: &str,
         file: &UploadedFile,
         fallback_mime: &str,
         prompt: &str,
         thinking: ThinkingLevel,
-    ) -> Result<String, String> {
+    ) -> Result<T, String> {
+        let mut schema = serde_json::to_value(schemars::schema_for!(T))
+            .map_err(|error| format!("无法生成 JSON Schema：{error}"))?;
+        if let Some(obj) = schema.as_object_mut() {
+            obj.remove("$schema");
+        }
         let mime = if file.mime_type.is_empty() {
             fallback_mime
         } else {
@@ -239,6 +244,8 @@ impl GeminiClient {
             }],
             "generationConfig": {
                 "temperature": 0.0,
+                "responseMimeType": "application/json",
+                "responseJsonSchema": schema,
                 "thinkingConfig": {
                     "thinkingLevel": thinking.as_str()
                 }
@@ -262,7 +269,9 @@ impl GeminiClient {
                     let status = resp.status();
                     let body = resp.text().await.unwrap_or_default();
                     if status.is_success() {
-                        return parse_generate_content(&body, false);
+                        let text = parse_generate_content(&body, true)?;
+                        return serde_json::from_str(&text)
+                            .map_err(|_| "Gemini 返回了无效的转录结果。".to_owned());
                     }
                     last_error = http_error(status, "播客转录");
                     if matches!(status.as_u16(), 429 | 500 | 502 | 503 | 504) && attempt < 3 {

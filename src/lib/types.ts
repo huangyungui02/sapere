@@ -30,6 +30,11 @@ export type PodcastAnalysis = {
   summary: string;
 };
 
+export type TranscriptSegment = {
+  start_secs: number;
+  text: string;
+};
+
 export type PodcastItem = {
   episode_id: string;
   title: string;
@@ -37,7 +42,7 @@ export type PodcastItem = {
   show_title: string | null;
   description: string | null;
   audio_url: string | null;
-  transcript: string | null;
+  transcript: TranscriptSegment[] | null;
   analysis: PodcastAnalysis | null;
 };
 

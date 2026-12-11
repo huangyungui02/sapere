@@ -4,9 +4,9 @@ use serde::Serialize;
 use surrealdb::types::{RecordId, SurrealValue};
 
 use crate::podcast::{
-    EpisodeContext, ExtractProgress,
+    EpisodeContext, ExtractProgress, TranscriptSegment,
     analysis::{self, PodcastAnalysis},
-    transcribe, xiaoyuzhou,
+    format_transcript, transcribe, xiaoyuzhou,
 };
 
 use super::{Library, database_error};
@@ -22,7 +22,7 @@ pub(crate) struct Podcast {
     pub(crate) audio_url: Option<String>,
     #[serde(skip)]
     pub(crate) audio_extension: String,
-    pub(crate) transcript: Option<String>,
+    pub(crate) transcript: Option<Vec<TranscriptSegment>>,
     pub(crate) analysis: Option<PodcastAnalysis>,
 }
 
@@ -111,16 +111,18 @@ impl Library {
             .await?
             .ok_or("书库中没有这期播客。")?;
 
+        if podcast.analysis.is_some() {
+            return Ok(podcast);
+        }
+
         let context = podcast.context();
 
-        let transcript = if podcast.analysis.is_none()
-            && let Some(existing) = podcast
-                .transcript
-                .as_deref()
-                .map(str::trim)
-                .filter(|text| !text.is_empty())
+        let segments = if let Some(existing) = podcast
+            .transcript
+            .as_ref()
+            .filter(|segments| !segments.is_empty())
         {
-            existing.to_owned()
+            existing.clone()
         } else {
             let client = xiaoyuzhou::podcast_client()?;
             let audio_url = match podcast.audio_url.clone() {
@@ -152,7 +154,7 @@ impl Library {
             )
             .await?;
 
-            let transcript = transcribe::transcribe_audio_file(
+            let segments = transcribe::transcribe_audio_file(
                 temp_audio,
                 podcast.audio_extension.clone(),
                 &context,
@@ -161,12 +163,12 @@ impl Library {
             )
             .await?;
 
-            self.save_podcast_transcript(episode_id, &transcript)
-                .await?;
-            transcript
+            self.save_podcast_transcript(episode_id, &segments).await?;
+            segments
         };
 
         report(ExtractProgress::Analyzing);
+        let transcript = format_transcript(&segments);
         let analysis = analysis::analyze(api_key, &context, &transcript).await?;
         self.save_podcast_analysis(episode_id, analysis).await
     }
@@ -174,13 +176,13 @@ impl Library {
     async fn save_podcast_transcript(
         &self,
         episode_id: &str,
-        transcript: &str,
+        segments: &[TranscriptSegment],
     ) -> Result<Podcast, String> {
         let updated: Vec<Podcast> = self
             .db
-            .query("UPDATE $record SET transcript = $transcript, analysis = NONE RETURN AFTER;")
+            .query("UPDATE $record SET transcript = $transcript RETURN AFTER;")
             .bind(("record", RecordId::new("podcast", episode_id.to_owned())))
-            .bind(("transcript", transcript.to_owned()))
+            .bind(("transcript", segments.to_vec()))
             .await
             .and_then(|mut response| response.take(0))
             .map_err(database_error)?;
@@ -230,7 +232,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn persists_and_clears_podcast_analysis() {
+    fn persists_podcast_transcript_and_analysis() {
         let runtime = crate::application_runtime().unwrap();
         runtime
             .block_on(runtime.spawn(async {
@@ -239,7 +241,6 @@ mod tests {
                 let episode_id = "66112233445566778899aabb";
                 let record = RecordId::new("podcast", episode_id.to_owned());
 
-                // Simulate a legacy podcast record created before `analysis` existed.
                 library
                     .db
                     .query(
@@ -260,11 +261,15 @@ mod tests {
                 assert!(initial.transcript.is_none());
                 assert!(initial.analysis.is_none());
 
+                let segments = vec![TranscriptSegment {
+                    start_secs: 178,
+                    text: "第一段转录文本。".into(),
+                }];
                 let after_transcript = library
-                    .save_podcast_transcript(episode_id, "第一段转录文本。")
+                    .save_podcast_transcript(episode_id, &segments)
                     .await
                     .unwrap();
-                assert_eq!(after_transcript.transcript.as_deref(), Some("第一段转录文本。"));
+                assert_eq!(after_transcript.transcript.as_deref(), Some(segments.as_slice()));
                 assert!(after_transcript.analysis.is_none());
 
                 let expected_analysis = PodcastAnalysis {
@@ -278,17 +283,8 @@ mod tests {
                 assert_eq!(after_analysis.analysis, Some(expected_analysis.clone()));
 
                 let reopened = library.find_podcast(episode_id).await.unwrap().unwrap();
+                assert_eq!(reopened.transcript.as_deref(), Some(segments.as_slice()));
                 assert_eq!(reopened.analysis, Some(expected_analysis));
-
-                let re_transcribed = library
-                    .save_podcast_transcript(episode_id, "更新后的转录文本。")
-                    .await
-                    .unwrap();
-                assert_eq!(
-                    re_transcribed.transcript.as_deref(),
-                    Some("更新后的转录文本。")
-                );
-                assert!(re_transcribed.analysis.is_none());
 
                 library.shutdown().await.unwrap();
             }))
