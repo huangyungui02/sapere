@@ -6,7 +6,6 @@
     BookOpen,
     ChevronLeft,
     ChevronRight,
-    Eraser,
     FileText,
     Layers,
     Podcast,
@@ -17,6 +16,7 @@
     X,
   } from "@lucide/svelte";
   import { Button } from "#lib/components/ui/button/index.js";
+  import * as InputGroup from "#lib/components/ui/input-group/index.js";
   import { Spinner } from "#lib/components/ui/spinner/index.js";
   import { renderMarkdown } from "#lib/markdown.js";
   import type { PointChatDelta, PointItem, PointSource, PointStatus } from "#lib/types.js";
@@ -253,22 +253,16 @@
     }
   }
 
-  async function clearMessages() {
-    const target = currentPoint;
-    if (!target || sendingPointId !== null || busy || !isTauri()) return;
-    try {
-      const updated = await invoke<PointItem>("clear_point_messages", {
-        pointId: target.point_id,
-      });
-      onPointUpdated(updated);
-    } catch (error) {
-      onError(error instanceof Error ? error.message : String(error));
-    }
-  }
-
   function handleFormSubmit(event: SubmitEvent) {
     event.preventDefault();
     void sendMessage(draft);
+  }
+
+  function handleTextareaKeydown(event: KeyboardEvent) {
+    if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+      event.preventDefault();
+      void sendMessage(draft);
+    }
   }
 
   function handleWindowKeydown(event: KeyboardEvent) {
@@ -493,64 +487,49 @@
         </div>
 
         <div class="shrink-0 bg-background px-4 pt-2 pb-4 sm:px-8 sm:pb-5">
-          <div class="mx-auto flex max-w-2xl flex-col gap-2">
-            <div class="flex items-center justify-between gap-2">
-              <div class="flex flex-wrap items-center gap-1.5">
-                {#each QUICK_PROMPTS as prompt (prompt)}
-                  <button
-                    type="button"
-                    class="rounded-full bg-muted/70 px-3 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50"
-                    disabled={sendingPointId !== null || busy}
-                    onclick={() => void sendMessage(prompt)}
-                  >
-                    {prompt}
-                  </button>
-                {/each}
-              </div>
-
-              {#if currentPoint.messages.length > 0 && !isChattingCurrent}
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-xs"
-                  class="shrink-0 text-muted-foreground hover:text-foreground"
-                  aria-label="清空对话"
-                  title="清空对话"
-                  disabled={busy}
-                  onclick={() => void clearMessages()}
-                >
-                  <Eraser aria-hidden="true" />
-                </Button>
-              {/if}
-            </div>
-
-            <form
-              class="flex items-center gap-2 rounded-2xl border border-input bg-background py-1.5 pr-1.5 pl-4 shadow-xs transition-[border-color,box-shadow] focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/20"
-              onsubmit={handleFormSubmit}
-            >
-              <input
-                type="text"
+          <form class="mx-auto max-w-2xl" onsubmit={handleFormSubmit}>
+            <InputGroup.Root class="rounded-2xl bg-background">
+              <InputGroup.Textarea
                 bind:value={draft}
                 placeholder="围绕这条要点和原文继续提问…"
+                rows={1}
                 disabled={sendingPointId !== null || busy}
-                class="h-8 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground disabled:opacity-50"
+                class="min-h-11 max-h-36 px-3.5 pt-3 pb-1 text-sm"
+                onkeydown={handleTextareaKeydown}
               />
-              <Button
-                type="submit"
-                size="icon-sm"
-                class="shrink-0 rounded-xl"
-                aria-label="发送"
-                title="发送"
-                disabled={!draft.trim() || sendingPointId !== null || busy}
-              >
-                {#if isChattingCurrent}
-                  <Spinner class="size-4" />
-                {:else}
-                  <ArrowUp aria-hidden="true" />
-                {/if}
-              </Button>
-            </form>
-          </div>
+              <InputGroup.Addon align="block-end" class="justify-between gap-2 px-3 pb-2.5">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  {#each QUICK_PROMPTS as prompt (prompt)}
+                    <InputGroup.Button
+                      size="xs"
+                      variant="outline"
+                      class="h-7 rounded-full border-border/70 bg-muted/35 px-2.5 text-xs font-normal text-muted-foreground hover:bg-muted hover:text-foreground"
+                      disabled={sendingPointId !== null || busy}
+                      onclick={() => void sendMessage(prompt)}
+                    >
+                      {prompt}
+                    </InputGroup.Button>
+                  {/each}
+                </div>
+
+                <InputGroup.Button
+                  type="submit"
+                  size="icon-sm"
+                  variant="default"
+                  class="shrink-0 rounded-full"
+                  aria-label="发送"
+                  title="发送（Enter）"
+                  disabled={!draft.trim() || sendingPointId !== null || busy}
+                >
+                  {#if isChattingCurrent}
+                    <Spinner />
+                  {:else}
+                    <ArrowUp aria-hidden="true" />
+                  {/if}
+                </InputGroup.Button>
+              </InputGroup.Addon>
+            </InputGroup.Root>
+          </form>
         </div>
       </div>
 

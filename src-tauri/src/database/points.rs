@@ -217,24 +217,6 @@ impl Library {
         self.load_point_source(&point).await
     }
 
-    pub async fn clear_point_messages(&self, point_id: &str) -> Result<Point, String> {
-        validate_point_id(point_id)?;
-        let lock = self.point_chat_lock(point_id).await;
-        let _chat = lock.lock().await;
-        let _access = self.access.lock().await;
-        let updated: Vec<Point> = self
-            .db
-            .query("UPDATE $record SET messages = [] RETURN AFTER;")
-            .bind(("record", RecordId::new("point", point_id.to_owned())))
-            .await
-            .and_then(|mut response| response.take(0))
-            .map_err(database_error)?;
-        updated
-            .into_iter()
-            .next()
-            .ok_or_else(|| "找不到这条认知要点。".into())
-    }
-
     pub async fn chat_point(
         &self,
         point_id: &str,
@@ -635,12 +617,6 @@ mod tests {
                     .await
                     .unwrap();
                 assert_eq!(saved.messages.len(), 2);
-
-                let cleared = library
-                    .clear_point_messages(&book_point.point_id)
-                    .await
-                    .unwrap();
-                assert!(cleared.messages.is_empty());
 
                 match library.get_point_source(&book_point.point_id).await.unwrap() {
                     PointSource::BookChapter {

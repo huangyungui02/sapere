@@ -158,14 +158,6 @@ pub(crate) async fn chat_point(
     library.chat_point(&point_id, &message, on_delta).await
 }
 
-#[tauri::command]
-pub(crate) async fn clear_point_messages(
-    point_id: String,
-    library: State<'_, Library>,
-) -> Result<Point, String> {
-    library.clear_point_messages(&point_id).await
-}
-
 fn read_epub_request(request: Request<'_>) -> Result<(Vec<u8>, String), String> {
     let filename = request
         .headers()
