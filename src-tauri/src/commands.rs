@@ -133,6 +133,15 @@ pub(crate) async fn update_point_status(
 }
 
 #[tauri::command]
+pub(crate) async fn update_point_content(
+    point_id: String,
+    content: String,
+    library: State<'_, Library>,
+) -> Result<Point, String> {
+    library.update_point_content(&point_id, &content).await
+}
+
+#[tauri::command]
 pub(crate) async fn delete_point(
     point_id: String,
     library: State<'_, Library>,

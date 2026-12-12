@@ -17,6 +17,7 @@ use super::{Library, database_error};
 
 const CHAT_MODEL: &str = "gemini-4-hydrogen";
 const MAX_MESSAGE_CHARS: usize = 2000;
+const MAX_POINT_CONTENT_CHARS: usize = 2000;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, SurrealValue)]
 #[surreal(crate = "surrealdb::types")]
@@ -184,6 +185,34 @@ impl Library {
             .bind(("record", RecordId::new("point", point_id.to_owned())))
             .bind(("status", status.to_owned()))
             .bind(("reviewed_at", reviewed_at))
+            .await
+            .and_then(|mut response| response.take(0))
+            .map_err(database_error)?;
+        updated
+            .into_iter()
+            .next()
+            .ok_or_else(|| "找不到这条认知要点。".into())
+    }
+
+    pub async fn update_point_content(
+        &self,
+        point_id: &str,
+        content: &str,
+    ) -> Result<Point, String> {
+        validate_point_id(point_id)?;
+        let content = content.trim();
+        if content.is_empty() {
+            return Err("认知要点内容不能为空。".into());
+        }
+        if content.chars().count() > MAX_POINT_CONTENT_CHARS {
+            return Err(format!("认知要点不能超过 {MAX_POINT_CONTENT_CHARS} 字。"));
+        }
+        let _access = self.access.lock().await;
+        let updated: Vec<Point> = self
+            .db
+            .query("UPDATE $record SET content = $content RETURN AFTER;")
+            .bind(("record", RecordId::new("point", point_id.to_owned())))
+            .bind(("content", content.to_owned()))
             .await
             .and_then(|mut response| response.take(0))
             .map_err(database_error)?;
@@ -424,7 +453,7 @@ fn validate_point_id(point_id: &str) -> Result<(), String> {
 
 fn validate_status(status: &str) -> Result<&str, String> {
     match status {
-        "inbox" | "useful" | "skipped" => Ok(status),
+        "inbox" | "useful" | "settled" | "skipped" => Ok(status),
         _ => Err("无效的认知要点状态。".into()),
     }
 }

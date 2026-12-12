@@ -3,11 +3,14 @@
   import { tick } from "svelte";
   import {
     ArrowUp,
+    BookmarkCheck,
     BookOpen,
+    Check,
     ChevronLeft,
     ChevronRight,
     FileText,
     Layers,
+    Pencil,
     Podcast,
     RotateCcw,
     SkipForward,
@@ -18,6 +21,7 @@
   import { Button } from "#lib/components/ui/button/index.js";
   import * as InputGroup from "#lib/components/ui/input-group/index.js";
   import { Spinner } from "#lib/components/ui/spinner/index.js";
+  import { Textarea } from "#lib/components/ui/textarea/index.js";
   import { renderMarkdown } from "#lib/markdown.js";
   import type { PointChatDelta, PointItem, PointSource, PointStatus } from "#lib/types.js";
 
@@ -31,6 +35,7 @@
   const STATUS_TABS: { value: PointStatus; label: string }[] = [
     { value: "inbox", label: "待回顾" },
     { value: "useful", label: "有用" },
+    { value: "settled", label: "已沉淀" },
     { value: "skipped", label: "跳过" },
   ];
 
@@ -58,18 +63,23 @@
   let pendingUserMessage = $state<string | null>(null);
   let streamingReply = $state("");
   let updatingStatus = $state(false);
+  let editingPointId = $state<string | null>(null);
+  let editDraft = $state("");
+  let savingContent = $state(false);
   let scrollContainer = $state<HTMLElement>();
 
   const counts = $derived.by(() => {
     let inbox = 0;
     let useful = 0;
+    let settled = 0;
     let skipped = 0;
     for (const item of points) {
       if (item.status === "inbox") inbox += 1;
       else if (item.status === "useful") useful += 1;
+      else if (item.status === "settled") settled += 1;
       else if (item.status === "skipped") skipped += 1;
     }
-    return { inbox, useful, skipped };
+    return { inbox, useful, settled, skipped };
   });
 
   const filteredPoints = $derived(points.filter((item) => item.status === activeTab));
@@ -89,6 +99,10 @@
 
   const isChattingCurrent = $derived(
     Boolean(currentPoint && sendingPointId === currentPoint.point_id),
+  );
+
+  const isEditingCurrent = $derived(
+    Boolean(currentPoint && editingPointId === currentPoint.point_id),
   );
 
   const hasConversation = $derived(
@@ -119,6 +133,7 @@
     if (activeTab === status) return;
     activeTab = status;
     activePointId = null;
+    editingPointId = null;
     showSource = false;
   }
 
@@ -127,9 +142,59 @@
     const nextIndex = (currentIndex + delta + filteredPoints.length) % filteredPoints.length;
     const next = filteredPoints[nextIndex];
     activePointId = next.point_id;
+    editingPointId = null;
     scrollContainer?.scrollTo(0, 0);
     if (showSource && !sourceCache[next.point_id]) {
       void loadSource(next.point_id);
+    }
+  }
+
+  function startEditing() {
+    if (!currentPoint || savingContent || busy) return;
+    editingPointId = currentPoint.point_id;
+    editDraft = currentPoint.content;
+  }
+
+  function cancelEditing() {
+    if (savingContent) return;
+    editingPointId = null;
+    editDraft = "";
+  }
+
+  async function saveEditedContent() {
+    const target = currentPoint;
+    const trimmed = editDraft.trim();
+    if (!target || !trimmed || savingContent || busy) return;
+    if (trimmed === target.content) {
+      editingPointId = null;
+      return;
+    }
+    if (!isTauri()) {
+      onError("请在 Sapere 桌面应用中编辑认知要点。");
+      return;
+    }
+    savingContent = true;
+    try {
+      const updated = await invoke<PointItem>("update_point_content", {
+        pointId: target.point_id,
+        content: trimmed,
+      });
+      onPointUpdated(updated);
+      editingPointId = null;
+    } catch (error) {
+      onError(error instanceof Error ? error.message : String(error));
+    } finally {
+      savingContent = false;
+    }
+  }
+
+  function handleEditKeydown(event: KeyboardEvent) {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      cancelEditing();
+    } else if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && !event.isComposing) {
+      event.preventDefault();
+      void saveEditedContent();
     }
   }
 
@@ -360,69 +425,163 @@
           >
             <article class="overflow-hidden rounded-2xl border border-border/80 bg-card text-card-foreground shadow-xs">
               <div class="p-6 sm:p-8">
-                <div class="mb-4 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-                  <span class="inline-flex items-center gap-1.5 font-medium text-foreground/75">
-                    {#if currentPoint.source_kind === "book"}
-                      <BookOpen size={13} aria-hidden="true" class="shrink-0 text-muted-foreground" />
-                    {:else}
-                      <Podcast size={13} aria-hidden="true" class="shrink-0 text-muted-foreground" />
+                <div class="mb-4 flex items-start justify-between gap-3">
+                  <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+                    <span class="inline-flex items-center gap-1.5 font-medium text-foreground/75">
+                      {#if currentPoint.source_kind === "book"}
+                        <BookOpen size={13} aria-hidden="true" class="shrink-0 text-muted-foreground" />
+                      {:else}
+                        <Podcast size={13} aria-hidden="true" class="shrink-0 text-muted-foreground" />
+                      {/if}
+                      <span class="wrap-anywhere">{currentPoint.source_title}</span>
+                    </span>
+                    {#if currentPoint.source_subtitle}
+                      <span aria-hidden="true" class="text-muted-foreground/50">·</span>
+                      <span class="wrap-anywhere">{currentPoint.source_subtitle}</span>
                     {/if}
-                    <span class="wrap-anywhere">{currentPoint.source_title}</span>
-                  </span>
-                  {#if currentPoint.source_subtitle}
-                    <span aria-hidden="true" class="text-muted-foreground/50">·</span>
-                    <span class="wrap-anywhere">{currentPoint.source_subtitle}</span>
-                  {/if}
-                  {#if currentPoint.source_creator}
-                    <span aria-hidden="true" class="text-muted-foreground/50">·</span>
-                    <span class="wrap-anywhere">{currentPoint.source_creator}</span>
+                    {#if currentPoint.source_creator}
+                      <span aria-hidden="true" class="text-muted-foreground/50">·</span>
+                      <span class="wrap-anywhere">{currentPoint.source_creator}</span>
+                    {/if}
+                  </div>
+
+                  {#if !isEditingCurrent}
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
+                      class="-mt-0.5 -mr-1 shrink-0 text-muted-foreground hover:text-foreground"
+                      aria-label="编辑要点"
+                      title="编辑要点"
+                      disabled={busy || updatingStatus}
+                      onclick={startEditing}
+                    >
+                      <Pencil aria-hidden="true" />
+                    </Button>
                   {/if}
                 </div>
 
-                <p class="text-lg/8 font-medium tracking-tight wrap-anywhere sm:text-[1.25rem]/9">
-                  {currentPoint.content}
-                </p>
+                {#if isEditingCurrent}
+                  <div class="flex flex-col gap-3">
+                    <Textarea
+                      bind:value={editDraft}
+                      rows={4}
+                      disabled={savingContent}
+                      placeholder="用自己的话记录这条认知要点…"
+                      class="text-base/7 sm:text-[1.0625rem]/8"
+                      onkeydown={handleEditKeydown}
+                    />
+                    <div class="flex items-center justify-end gap-1.5">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={savingContent}
+                        onclick={cancelEditing}
+                      >
+                        取消
+                      </Button>
+                      <Button
+                        size="sm"
+                        disabled={!editDraft.trim() || savingContent}
+                        onclick={() => void saveEditedContent()}
+                      >
+                        {#if savingContent}
+                          <Spinner data-icon="inline-start" />
+                        {:else}
+                          <Check data-icon="inline-start" aria-hidden="true" />
+                        {/if}
+                        保存
+                      </Button>
+                    </div>
+                  </div>
+                {:else}
+                  <p class="whitespace-pre-line text-lg/8 font-medium tracking-tight wrap-anywhere sm:text-[1.25rem]/9">
+                    {currentPoint.content}
+                  </p>
+                {/if}
               </div>
 
               <div class="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 bg-muted/20 px-6 py-3 sm:px-8">
                 <div class="flex flex-wrap items-center gap-2">
-                  {#if currentPoint.status !== "useful"}
+                  {#if currentPoint.status === "inbox"}
                     <Button
                       size="sm"
-                      disabled={updatingStatus || busy}
+                      disabled={updatingStatus || savingContent || busy}
                       onclick={() => void setStatus("useful")}
                     >
                       <ThumbsUp data-icon="inline-start" aria-hidden="true" />
                       有用
                     </Button>
-                  {/if}
-                  {#if currentPoint.status !== "skipped"}
                     <Button
                       variant="outline"
                       size="sm"
-                      disabled={updatingStatus || busy}
+                      disabled={updatingStatus || savingContent || busy}
+                      onclick={() => void setStatus("settled")}
+                    >
+                      <BookmarkCheck data-icon="inline-start" aria-hidden="true" />
+                      沉淀
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={updatingStatus || savingContent || busy}
                       onclick={() => void setStatus("skipped")}
                     >
                       <SkipForward data-icon="inline-start" aria-hidden="true" />
                       跳过
                     </Button>
-                  {/if}
-                  {#if currentPoint.status !== "inbox"}
+                  {:else if currentPoint.status === "useful"}
+                    <Button
+                      size="sm"
+                      disabled={updatingStatus || savingContent || busy}
+                      onclick={() => void setStatus("settled")}
+                    >
+                      <BookmarkCheck data-icon="inline-start" aria-hidden="true" />
+                      沉淀
+                    </Button>
                     <Button
                       variant="ghost"
                       size="sm"
-                      disabled={updatingStatus || busy}
-                      onclick={() => void setStatus("inbox")}
+                      disabled={updatingStatus || savingContent || busy}
+                      onclick={() => void setStatus("skipped")}
+                    >
+                      <SkipForward data-icon="inline-start" aria-hidden="true" />
+                      跳过
+                    </Button>
+                  {:else if currentPoint.status === "settled"}
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={updatingStatus || savingContent || busy}
+                      onclick={() => void setStatus("useful")}
                     >
                       <RotateCcw data-icon="inline-start" aria-hidden="true" />
-                      移回待回顾
+                      退回有用
+                    </Button>
+                  {:else}
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={updatingStatus || savingContent || busy}
+                      onclick={() => void setStatus("useful")}
+                    >
+                      <ThumbsUp data-icon="inline-start" aria-hidden="true" />
+                      有用
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={updatingStatus || savingContent || busy}
+                      onclick={() => void setStatus("settled")}
+                    >
+                      <BookmarkCheck data-icon="inline-start" aria-hidden="true" />
+                      沉淀
                     </Button>
                   {/if}
                   <Button
                     variant="ghost"
                     size="sm"
                     class="text-muted-foreground hover:text-destructive"
-                    disabled={updatingStatus || sendingPointId !== null || busy}
+                    disabled={updatingStatus || savingContent || sendingPointId !== null || busy}
                     onclick={() => void deleteCurrentPoint()}
                   >
                     <Trash2 data-icon="inline-start" aria-hidden="true" />
@@ -614,6 +773,8 @@
             {points.length ? "待回顾已清空" : "还没有认知要点"}
           {:else if activeTab === "useful"}
             还没有标记为有用的要点
+          {:else if activeTab === "settled"}
+            还没有已沉淀的要点
           {:else}
             没有跳过的要点
           {/if}
@@ -621,12 +782,14 @@
         <p class="mt-1.5 text-sm text-muted-foreground">
           {#if activeTab === "inbox"}
             {points.length
-              ? "你已经处理完所有新提取的要点，可以切到「有用」或「跳过」继续回顾。"
+              ? "你已经处理完所有新提取的要点，可以切到其他标签继续整理。"
               : "在书籍中提炼章节，或在播客中提取要点后，卡片会自动出现在这里。"}
           {:else if activeTab === "useful"}
-            在「待回顾」中点击「有用」，要点就会沉淀到这里。
+            把有启发、值得继续消化或讨论的要点标记为「有用」，会集中放在这里。
+          {:else if activeTab === "settled"}
+            真正理解并点击「沉淀」的要点会收入这里，作为你的核心认知库。
           {:else}
-            暂时不感兴趣、以后可能想再看的要点会放在这里。
+            已知或暂时用不上的要点会归档在这里。
           {/if}
         </p>
       </div>

@@ -60,7 +60,7 @@ export type SettingsView = {
   has_env_gemini_api_key: boolean;
 };
 
-export type PointStatus = "inbox" | "useful" | "skipped";
+export type PointStatus = "inbox" | "useful" | "settled" | "skipped";
 
 export type PointMessage = {
   role: "user" | "assistant";

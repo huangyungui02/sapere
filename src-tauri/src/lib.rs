@@ -50,6 +50,7 @@ pub fn run() {
             commands::delete_book,
             commands::list_points,
             commands::update_point_status,
+            commands::update_point_content,
             commands::delete_point,
             commands::get_point_source,
             commands::chat_point
