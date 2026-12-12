@@ -12,7 +12,7 @@ use crate::{
     },
     epub::{analysis, chapters},
     podcast::ExtractProgress,
-    providers::gemini::{GeminiClient, GeminiModelInfo, fallback_models},
+    providers::gemini::{GeminiClient, GeminiModelInfo},
 };
 
 #[tauri::command]
@@ -163,13 +163,10 @@ pub(crate) async fn list_gemini_models(
     library: State<'_, Library>,
 ) -> Result<Vec<GeminiModelInfo>, String> {
     let Ok(api_key) = library.resolve_gemini_api_key().await else {
-        return Ok(fallback_models());
+        return Ok(Vec::new());
     };
     let client = GeminiClient::new(api_key)?;
-    match client.list_models().await {
-        Ok(models) if !models.is_empty() => Ok(models),
-        _ => Ok(fallback_models()),
-    }
+    Ok(client.list_models().await.unwrap_or_default())
 }
 
 #[tauri::command]

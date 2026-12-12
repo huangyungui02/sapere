@@ -1,21 +1,23 @@
 <script lang="ts">
   import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
   import { onMount } from "svelte";
-  import { ArrowLeft, Layers, Settings } from "@lucide/svelte";
   import AddPodcastDialog from "#lib/components/add-podcast-dialog.svelte";
   import BookReader from "#lib/components/book-reader.svelte";
+  import DeleteConfirmDialog, {
+    type DeleteTarget,
+  } from "#lib/components/delete-confirm-dialog.svelte";
   import LibraryHome from "#lib/components/library-home.svelte";
+  import MobileReaderBar from "#lib/components/mobile-reader-bar.svelte";
   import PodcastEpisode from "#lib/components/podcast-episode.svelte";
   import PointReview from "#lib/components/point-review.svelte";
   import ReaderSidebar from "#lib/components/reader-sidebar.svelte";
   import SettingsDialog from "#lib/components/settings-dialog.svelte";
   import StatusToast from "#lib/components/status-toast.svelte";
-  import { Button } from "#lib/components/ui/button/index.js";
-  import * as Dialog from "#lib/components/ui/dialog/index.js";
   import type {
     Book,
     BookPreview,
     ChapterAnalysis,
+    GeminiModelInfo,
     PodcastExtractProgress,
     PodcastItem,
     PointItem,
@@ -26,6 +28,7 @@
   let podcasts = $state.raw<PodcastItem[]>([]);
   let points = $state.raw<PointItem[]>([]);
   let settings = $state.raw<SettingsView | null>(null);
+  let geminiModels = $state.raw<GeminiModelInfo[]>([]);
   let preview = $state.raw<BookPreview | null>(null);
   let podcast = $state.raw<PodcastItem | null>(null);
   let reviewMode = $state(false);
@@ -34,11 +37,10 @@
   let notice = $state("");
   let podcastDialogOpen = $state(false);
   let settingsDialogOpen = $state(false);
-  let deleteTarget = $state<{ kind: "book" | "podcast"; id: string; title: string } | null>(null);
+  let deleteTarget = $state<DeleteTarget | null>(null);
   let epubPicker: HTMLInputElement;
 
   const inDetailView = $derived(Boolean(reviewMode || preview || podcast));
-
   const inboxPointCount = $derived(
     points.reduce((count, item) => count + (item.status === "inbox" ? 1 : 0), 0),
   );
@@ -48,6 +50,7 @@
       void run("正在打开资料库…", async () => {
         await Promise.all([refreshBooks(), refreshPodcasts(), refreshPoints(), refreshSettings()]);
       });
+      void refreshGeminiModels();
     }
   });
 
@@ -67,6 +70,15 @@
     settings = await invoke<SettingsView>("get_settings");
   }
 
+  async function refreshGeminiModels() {
+    if (!isTauri()) return;
+    try {
+      geminiModels = await invoke<GeminiModelInfo[]>("list_gemini_models");
+    } catch {
+      geminiModels = [];
+    }
+  }
+
   async function saveApiKey(apiKey: string) {
     if (!isTauri()) {
       notice = "请在 Sapere 桌面应用中修改设置。";
@@ -75,6 +87,7 @@
     await run("正在保存设置…", async () => {
       settings = await invoke<SettingsView>("save_gemini_api_key", { apiKey });
     });
+    void refreshGeminiModels();
   }
 
   async function clearApiKey() {
@@ -85,6 +98,7 @@
     await run("正在清除已保存的 API Key…", async () => {
       settings = await invoke<SettingsView>("save_gemini_api_key", { apiKey: "" });
     });
+    void refreshGeminiModels();
   }
 
   async function loadPodcast(source: { url: string } | { episodeId: string }) {
@@ -174,9 +188,7 @@
   }
 
   function triggerImportEpub() {
-    if (pending === null) {
-      epubPicker.click();
-    }
+    if (pending === null) epubPicker.click();
   }
 
   async function chooseEpub(event: Event) {
@@ -211,7 +223,9 @@
   }
 
   function hasChapterSummaries(book: BookPreview) {
-    return book.chapters.some((item) => item.analysis?.is_substantive && item.analysis.summary.trim());
+    return book.chapters.some(
+      (item) => item.analysis?.is_substantive && item.analysis.summary.trim(),
+    );
   }
 
   async function openBook(bookId: string) {
@@ -220,30 +234,21 @@
     });
   }
 
-  async function deleteBook(bookId: string) {
-    await run("正在删除书籍…", async () => {
-      await invoke("delete_book", { bookId });
-      if (preview?.book_id === bookId) preview = null;
-      await Promise.all([refreshBooks(), refreshPoints()]);
-    });
-  }
-
-  async function deletePodcast(episodeId: string) {
-    await run("正在删除播客…", async () => {
-      await invoke("delete_podcast", { episodeId });
-      if (podcast?.episode_id === episodeId) podcast = null;
-      await Promise.all([refreshPodcasts(), refreshPoints()]);
-    });
-  }
-
-  async function confirmDeleteTarget() {
-    const target = deleteTarget;
-    if (!target || pending !== null) return;
+  async function confirmDeleteTarget(target: DeleteTarget) {
+    if (pending !== null) return;
     deleteTarget = null;
     if (target.kind === "book") {
-      await deleteBook(target.id);
+      await run("正在删除书籍…", async () => {
+        await invoke("delete_book", { bookId: target.id });
+        if (preview?.book_id === target.id) preview = null;
+        await Promise.all([refreshBooks(), refreshPoints()]);
+      });
     } else {
-      await deletePodcast(target.id);
+      await run("正在删除播客…", async () => {
+        await invoke("delete_podcast", { episodeId: target.id });
+        if (podcast?.episode_id === target.id) podcast = null;
+        await Promise.all([refreshPodcasts(), refreshPoints()]);
+      });
     }
   }
 
@@ -372,64 +377,22 @@
       />
 
       <div class="flex min-h-0 min-w-0 flex-col overflow-hidden">
-        <div class="flex shrink-0 items-center justify-between gap-2 border-b bg-muted/35 px-3 py-2 md:hidden">
-          <div class="flex min-w-0 flex-1 items-center gap-1.5">
-            <Button variant="ghost" size="sm" disabled={!!pending} onclick={goHome}>
-              <ArrowLeft data-icon="inline-start" aria-hidden="true" />
-              资料库
-            </Button>
-            {#if preview}
-              <select
-                aria-label="选择章节"
-                class="h-8 min-w-0 flex-1 truncate rounded-md border border-input bg-background px-2 text-sm focus-visible:outline-2 focus-visible:outline-ring"
-                value={reviewMode ? "__review__" : (selectedChapter ?? "")}
-                onchange={(event) => {
-                  const value = event.currentTarget.value;
-                  if (value === "__review__") return;
-                  selectChapter(value === "" ? null : Number(value));
-                }}
-              >
-                {#if reviewMode}
-                  <option value="__review__" disabled>选择章节</option>
-                {/if}
-                <option value="">全书概览</option>
-                {#each preview.chapters as item, index (item.number)}
-                  <option value={index}>{item.title}</option>
-                {/each}
-              </select>
-            {/if}
-          </div>
-
-          <div class="flex shrink-0 items-center gap-1">
-            <Button
-              variant={reviewMode ? "secondary" : "ghost"}
-              size="sm"
-              disabled={!!pending}
-              onclick={openReview}
-            >
-              <Layers data-icon="inline-start" aria-hidden="true" />
-              <span>回顾</span>
-              {#if inboxPointCount > 0}
-                <span class="rounded-full bg-primary/10 px-1.5 py-0.5 text-[0.6875rem] font-medium leading-none tabular-nums text-primary">
-                  {inboxPointCount}
-                </span>
-              {/if}
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label="设置"
-              title="设置"
-              onclick={() => (settingsDialogOpen = true)}
-            >
-              <Settings aria-hidden="true" />
-            </Button>
-          </div>
-        </div>
+        <MobileReaderBar
+          book={preview}
+          {selectedChapter}
+          {reviewMode}
+          {inboxPointCount}
+          busy={!!pending}
+          onGoHome={goHome}
+          onSelectChapter={selectChapter}
+          onSelectReview={openReview}
+          onOpenSettings={() => (settingsDialogOpen = true)}
+        />
 
         {#if reviewMode}
           <PointReview
             {points}
+            models={geminiModels}
             busy={!!pending}
             onPointUpdated={handlePointUpdated}
             onPointDeleted={handlePointDeleted}
@@ -472,32 +435,10 @@
   onClear={clearApiKey}
 />
 
-<Dialog.Root
-  open={deleteTarget !== null}
-  onOpenChange={(open) => {
-    if (!open) deleteTarget = null;
-  }}
->
-  <Dialog.Content class="sm:max-w-sm">
-    <Dialog.Header>
-      <Dialog.Title>{deleteTarget?.kind === "book" ? "删除书籍" : "删除播客"}</Dialog.Title>
-      <Dialog.Description>
-        {#if deleteTarget?.kind === "book"}
-          确定删除「{deleteTarget.title}」及其所有章节和图片？此操作不可撤销。
-        {:else if deleteTarget}
-          确定删除「{deleteTarget.title}」及其转录文本？此操作不可撤销。
-        {/if}
-      </Dialog.Description>
-    </Dialog.Header>
-    <Dialog.Footer>
-      <Button type="button" variant="outline" disabled={!!pending} onclick={() => (deleteTarget = null)}>
-        取消
-      </Button>
-      <Button type="button" variant="destructive" disabled={!!pending} onclick={() => void confirmDeleteTarget()}>
-        确认删除
-      </Button>
-    </Dialog.Footer>
-  </Dialog.Content>
-</Dialog.Root>
+<DeleteConfirmDialog
+  bind:target={deleteTarget}
+  busy={!!pending}
+  onConfirm={(target) => void confirmDeleteTarget(target)}
+/>
 
 <StatusToast {pending} {notice} onDismissNotice={() => (notice = "")} />
