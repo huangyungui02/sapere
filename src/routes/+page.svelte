@@ -1,12 +1,13 @@
 <script lang="ts">
   import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
   import { onMount } from "svelte";
-  import { BookOpen, BookOpenText, Plus, Podcast, Settings } from "@lucide/svelte";
+  import { ArrowLeft, Layers, Settings } from "@lucide/svelte";
   import AddPodcastDialog from "#lib/components/add-podcast-dialog.svelte";
   import BookReader from "#lib/components/book-reader.svelte";
-  import LibrarySidebar from "#lib/components/library-sidebar.svelte";
+  import LibraryHome from "#lib/components/library-home.svelte";
   import PodcastEpisode from "#lib/components/podcast-episode.svelte";
   import PointReview from "#lib/components/point-review.svelte";
+  import ReaderSidebar from "#lib/components/reader-sidebar.svelte";
   import SettingsDialog from "#lib/components/settings-dialog.svelte";
   import StatusToast from "#lib/components/status-toast.svelte";
   import { Button } from "#lib/components/ui/button/index.js";
@@ -36,15 +37,7 @@
   let deleteTarget = $state<{ kind: "book" | "podcast"; id: string; title: string } | null>(null);
   let epubPicker: HTMLInputElement;
 
-  const librarySelection = $derived(
-    reviewMode
-      ? "review"
-      : preview
-        ? `book:${preview.book_id}`
-        : podcast
-          ? `podcast:${podcast.episode_id}`
-          : "",
-  );
+  const inDetailView = $derived(Boolean(reviewMode || preview || podcast));
 
   const inboxPointCount = $derived(
     points.reduce((count, item) => count + (item.status === "inbox" ? 1 : 0), 0),
@@ -52,7 +45,7 @@
 
   onMount(() => {
     if (isTauri()) {
-      void run("正在打开书库…", async () => {
+      void run("正在打开资料库…", async () => {
         await Promise.all([refreshBooks(), refreshPodcasts(), refreshPoints(), refreshSettings()]);
       });
     }
@@ -144,21 +137,32 @@
     });
   }
 
+  function goHome() {
+    reviewMode = false;
+    preview = null;
+    podcast = null;
+    selectedChapter = null;
+  }
+
   function showPodcast(episode: PodcastItem) {
     reviewMode = false;
     podcast = episode;
     preview = null;
+    selectedChapter = null;
   }
 
   function openReview() {
     reviewMode = true;
-    preview = null;
-    podcast = null;
     if (isTauri() && pending === null) {
       void refreshPoints().catch((error) => {
         notice = error instanceof Error ? error.message : String(error);
       });
     }
+  }
+
+  function selectChapter(index: number | null) {
+    reviewMode = false;
+    selectedChapter = index;
   }
 
   function handlePointUpdated(updated: PointItem) {
@@ -167,6 +171,12 @@
 
   function handlePointDeleted(pointId: string) {
     points = points.filter((item) => item.point_id !== pointId);
+  }
+
+  function triggerImportEpub() {
+    if (pending === null) {
+      epubPicker.click();
+    }
   }
 
   async function chooseEpub(event: Event) {
@@ -202,19 +212,6 @@
 
   function hasChapterSummaries(book: BookPreview) {
     return book.chapters.some((item) => item.analysis?.is_substantive && item.analysis.summary.trim());
-  }
-
-  function selectLibraryItem(event: Event) {
-    const picker = event.currentTarget as HTMLSelectElement;
-    const value = picker.value;
-    picker.value = librarySelection;
-    if (value === "review") {
-      openReview();
-      return;
-    }
-    const [kind, id] = value.split(":");
-    if (kind === "book") void openBook(id);
-    if (kind === "podcast") void loadPodcast({ episodeId: id });
   }
 
   async function openBook(bookId: string) {
@@ -333,169 +330,132 @@
 <svelte:window oncontextmenu={handleWindowContextMenu} />
 
 <main class="flex h-dvh min-w-0 flex-col overflow-hidden bg-background">
-  <header class="flex h-14 shrink-0 items-center justify-between gap-4 border-b px-4 sm:px-6">
-    <div class="flex items-center gap-2.5">
-      <span class="grid size-8 place-items-center rounded-lg bg-primary text-primary-foreground">
-        <BookOpen size={17} aria-hidden="true" />
-      </span>
-      <h1 class="text-base font-semibold tracking-tight">Sapere</h1>
-    </div>
+  <input
+    bind:this={epubPicker}
+    type="file"
+    accept=".epub,application/epub+zip"
+    hidden
+    disabled={!!pending}
+    onchange={chooseEpub}
+  />
 
-    <input
-      bind:this={epubPicker}
-      type="file"
-      accept=".epub,application/epub+zip"
-      hidden
-      disabled={!!pending}
-      onchange={chooseEpub}
-    />
-
-    <div class="flex items-center gap-2">
-      <Button size="sm" disabled={!!pending} onclick={() => pending === null && epubPicker.click()}>
-        <Plus data-icon="inline-start" aria-hidden="true" />
-        导入 EPUB
-      </Button>
-      <Button
-        variant="outline"
-        size="sm"
-        disabled={!!pending}
-        onclick={() => (podcastDialogOpen = true)}
-      >
-        <Podcast data-icon="inline-start" aria-hidden="true" />
-        添加播客
-      </Button>
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        aria-label="设置"
-        title="设置"
-        class="md:hidden"
-        onclick={() => (settingsDialogOpen = true)}
-      >
-        <Settings aria-hidden="true" />
-      </Button>
-    </div>
-  </header>
-
-  <div class="grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] md:grid-cols-[13rem_minmax(0,1fr)] xl:grid-cols-[14rem_minmax(0,1fr)]">
-    <LibrarySidebar
+  {#if !inDetailView}
+    <LibraryHome
       {books}
       {podcasts}
-      activeBookId={preview?.book_id ?? null}
-      activePodcastId={podcast?.episode_id ?? null}
-      reviewActive={reviewMode}
       {inboxPointCount}
       {settings}
       busy={!!pending}
+      onImportEpub={triggerImportEpub}
+      onAddPodcast={() => (podcastDialogOpen = true)}
+      onOpenSettings={() => (settingsDialogOpen = true)}
       onSelectReview={openReview}
       onSelectBook={(bookId) => void openBook(bookId)}
       onSelectPodcast={(episodeId) => void loadPodcast({ episodeId })}
       onDeleteBook={(book) => (deleteTarget = { kind: "book", id: book.book_id, title: book.title })}
       onDeletePodcast={(episode) =>
         (deleteTarget = { kind: "podcast", id: episode.episode_id, title: episode.title })}
-      onOpenSettings={() => (settingsDialogOpen = true)}
     />
+  {:else}
+    <div class="grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] md:grid-cols-[15rem_minmax(0,1fr)] xl:grid-cols-[16rem_minmax(0,1fr)]">
+      <ReaderSidebar
+        book={preview}
+        {selectedChapter}
+        reviewActive={reviewMode}
+        {inboxPointCount}
+        {settings}
+        busy={!!pending}
+        onGoHome={goHome}
+        onSelectReview={openReview}
+        onSelectChapter={selectChapter}
+        onOpenSettings={() => (settingsDialogOpen = true)}
+      />
 
-    <div class="flex min-h-0 min-w-0 flex-col overflow-hidden">
-      {#if books.length || podcasts.length || points.length || preview || reviewMode}
-        <div class={["flex shrink-0 gap-2.5 border-b bg-muted/35 px-4 py-2 sm:px-6 lg:hidden", !preview && "md:hidden"]}>
-          <label class="flex min-w-0 flex-1 items-center gap-2 md:hidden">
-            <span class="shrink-0 text-xs font-medium text-muted-foreground">导航</span>
-            <select
-              class="h-8 min-w-0 flex-1 truncate rounded-md border border-input bg-background px-2 text-sm focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50"
-              value={librarySelection}
-              disabled={!!pending}
-              onchange={selectLibraryItem}
-            >
-              <option value="" disabled>选择页面</option>
-              <option value="review">
-                认知回顾{inboxPointCount > 0 ? `（${inboxPointCount}）` : ""}
-              </option>
-              {#if books.length}
-                <optgroup label="书籍">
-                  {#each books as book (book.book_id)}
-                    <option value={`book:${book.book_id}`}>{book.title}</option>
-                  {/each}
-                </optgroup>
-              {/if}
-              {#if podcasts.length}
-                <optgroup label="播客">
-                  {#each podcasts as episode (episode.episode_id)}
-                    <option value={`podcast:${episode.episode_id}`}>{episode.title}</option>
-                  {/each}
-                </optgroup>
-              {/if}
-            </select>
-          </label>
-          {#if reviewMode}
-        <PointReview
-          {points}
-          busy={!!pending}
-          onPointUpdated={handlePointUpdated}
-          onPointDeleted={handlePointDeleted}
-          onError={(message) => (notice = message)}
-        />
-      {:else if preview}
-            <label class="flex min-w-0 flex-1 items-center gap-2">
-              <span class="shrink-0 text-xs font-medium text-muted-foreground">章节</span>
+      <div class="flex min-h-0 min-w-0 flex-col overflow-hidden">
+        <div class="flex shrink-0 items-center justify-between gap-2 border-b bg-muted/35 px-3 py-2 md:hidden">
+          <div class="flex min-w-0 flex-1 items-center gap-1.5">
+            <Button variant="ghost" size="sm" disabled={!!pending} onclick={goHome}>
+              <ArrowLeft data-icon="inline-start" aria-hidden="true" />
+              资料库
+            </Button>
+            {#if preview}
               <select
+                aria-label="选择章节"
                 class="h-8 min-w-0 flex-1 truncate rounded-md border border-input bg-background px-2 text-sm focus-visible:outline-2 focus-visible:outline-ring"
-                value={selectedChapter ?? ""}
+                value={reviewMode ? "__review__" : (selectedChapter ?? "")}
                 onchange={(event) => {
                   const value = event.currentTarget.value;
-                  selectedChapter = value === "" ? null : Number(value);
+                  if (value === "__review__") return;
+                  selectChapter(value === "" ? null : Number(value));
                 }}
               >
+                {#if reviewMode}
+                  <option value="__review__" disabled>选择章节</option>
+                {/if}
                 <option value="">全书概览</option>
                 {#each preview.chapters as item, index (item.number)}
                   <option value={index}>{item.title}</option>
                 {/each}
               </select>
-            </label>
-          {/if}
-        </div>
-      {/if}
+            {/if}
+          </div>
 
-      {#if reviewMode}
-        <PointReview
-          {points}
-          busy={!!pending}
-          onPointUpdated={handlePointUpdated}
-          onPointDeleted={handlePointDeleted}
-          onError={(message) => (notice = message)}
-        />
-      {:else if preview}
-        {#key preview.book_id}
-          <BookReader
-            book={preview}
-            bind:selected={selectedChapter}
-            busy={!!pending}
-            onAnalyze={(book) => void analyzeChapters(book)}
-          />
-        {/key}
-      {:else if podcast}
-        {#key podcast.episode_id}
-          <PodcastEpisode
-            episode={podcast}
-            loading={!!pending}
-            onExtract={() => podcast && void extractPodcast(podcast)}
-          />
-        {/key}
-      {:else}
-        <div class="grid min-h-0 flex-1 place-items-center overflow-auto p-6 text-center">
-          <div class="max-w-xs">
-            <span class="mx-auto mb-4 grid size-12 place-items-center rounded-xl border bg-muted/50 text-muted-foreground">
-              <BookOpenText size={22} aria-hidden="true" />
-            </span>
-            <h2 class="text-lg font-semibold">{books.length || podcasts.length ? "打开书库条目" : "书库为空"}</h2>
-            <p class="mt-1.5 text-sm text-muted-foreground">
-              {books.length || podcasts.length ? "选择一本书或一期播客。" : "导入 EPUB 或添加播客。"}
-            </p>
+          <div class="flex shrink-0 items-center gap-1">
+            <Button
+              variant={reviewMode ? "secondary" : "ghost"}
+              size="sm"
+              disabled={!!pending}
+              onclick={openReview}
+            >
+              <Layers data-icon="inline-start" aria-hidden="true" />
+              <span>回顾</span>
+              {#if inboxPointCount > 0}
+                <span class="rounded-full bg-primary/10 px-1.5 py-0.5 text-[0.6875rem] font-medium leading-none tabular-nums text-primary">
+                  {inboxPointCount}
+                </span>
+              {/if}
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="设置"
+              title="设置"
+              onclick={() => (settingsDialogOpen = true)}
+            >
+              <Settings aria-hidden="true" />
+            </Button>
           </div>
         </div>
-      {/if}
+
+        {#if reviewMode}
+          <PointReview
+            {points}
+            busy={!!pending}
+            onPointUpdated={handlePointUpdated}
+            onPointDeleted={handlePointDeleted}
+            onError={(message) => (notice = message)}
+          />
+        {:else if preview}
+          {#key preview.book_id}
+            <BookReader
+              book={preview}
+              bind:selected={selectedChapter}
+              busy={!!pending}
+              onAnalyze={(book) => void analyzeChapters(book)}
+            />
+          {/key}
+        {:else if podcast}
+          {#key podcast.episode_id}
+            <PodcastEpisode
+              episode={podcast}
+              loading={!!pending}
+              onExtract={() => podcast && void extractPodcast(podcast)}
+            />
+          {/key}
+        {/if}
+      </div>
     </div>
-  </div>
+  {/if}
 </main>
 
 <AddPodcastDialog

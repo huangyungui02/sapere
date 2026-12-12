@@ -17,7 +17,7 @@ use surrealdb::{
 };
 use tauri::async_runtime::Mutex;
 
-pub use books::{Book, BookPreview};
+pub use books::{BookListItem, BookPreview};
 pub(crate) use podcasts::Podcast;
 pub(crate) use points::{Point, PointChatDelta, PointSource};
 pub(crate) use settings::SettingsView;

@@ -22,9 +22,27 @@ pub struct Book {
     pub(super) book_id: String,
     pub(super) title: String,
     pub(super) authors: Vec<String>,
+    cover: Option<String>,
     summary: Option<String>,
     text_characters: Option<u32>,
     ai_chapter_plan: Option<bool>,
+}
+
+#[derive(Clone, Serialize)]
+pub struct BookListItem {
+    pub book_id: String,
+    pub title: String,
+    pub authors: Vec<String>,
+    pub cover_path: Option<PathBuf>,
+}
+
+#[derive(SurrealValue)]
+#[surreal(crate = "surrealdb::types")]
+struct BookListRow {
+    book_id: String,
+    title: String,
+    authors: Vec<String>,
+    cover: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -55,13 +73,29 @@ struct ChapterSummarySource {
 }
 
 impl Library {
-    pub async fn list(&self) -> Result<Vec<Book>, String> {
+    pub async fn list(&self) -> Result<Vec<BookListItem>, String> {
         let _access = self.access.lock().await;
-        self.db
-            .query("SELECT book_id, title, authors FROM book ORDER BY title, book_id;")
+        let rows: Vec<BookListRow> = self
+            .db
+            .query("SELECT book_id, title, authors, cover FROM book ORDER BY title, book_id;")
             .await
             .and_then(|mut response| response.take(0))
-            .map_err(database_error)
+            .map_err(database_error)?;
+        Ok(rows
+            .into_iter()
+            .map(|row| {
+                let cover_path = row
+                    .cover
+                    .map(|file| self.books.join(&row.book_id).join(file))
+                    .filter(|path| path.is_file());
+                BookListItem {
+                    book_id: row.book_id,
+                    title: row.title,
+                    authors: row.authors,
+                    cover_path,
+                }
+            })
+            .collect())
     }
 
     pub async fn import<F>(
@@ -113,6 +147,7 @@ impl Library {
             book_id: hash,
             title: extracted.title,
             authors: extracted.authors,
+            cover: extracted.cover,
             summary: None,
             text_characters: Some(extracted.text_characters),
             ai_chapter_plan: Some(extracted.ai_chapter_plan),

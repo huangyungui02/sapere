@@ -19,6 +19,7 @@ pub(crate) struct Podcast {
     pub(crate) author: Option<String>,
     pub(crate) show_title: Option<String>,
     pub(crate) description: Option<String>,
+    pub(crate) cover_url: Option<String>,
     pub(crate) audio_url: Option<String>,
     #[serde(skip)]
     pub(crate) audio_extension: String,
@@ -75,6 +76,7 @@ impl Library {
             author: episode.author.clone(),
             show_title: episode.show_title.clone(),
             description: episode.description.clone(),
+            cover_url: episode.cover_url.clone(),
             audio_url: Some(episode.audio_url().to_owned()),
             audio_extension: episode.audio_extension().to_owned(),
             transcript: existing.as_ref().and_then(|item| item.transcript.clone()),

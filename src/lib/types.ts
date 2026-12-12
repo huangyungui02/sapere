@@ -15,9 +15,10 @@ export type Book = {
   book_id: string;
   title: string;
   authors: string[];
+  cover_path: string | null;
 };
 
-export type BookPreview = Book & {
+export type BookPreview = Omit<Book, "cover_path"> & {
   directory: string;
   chapters: Chapter[];
   summary: string | null;
@@ -41,6 +42,7 @@ export type PodcastItem = {
   author: string | null;
   show_title: string | null;
   description: string | null;
+  cover_url: string | null;
   audio_url: string | null;
   transcript: TranscriptSegment[] | null;
   analysis: PodcastAnalysis | null;

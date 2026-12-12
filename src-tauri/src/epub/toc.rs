@@ -81,6 +81,7 @@ pub struct TocBook {
     pub title: String,
     pub authors: Vec<String>,
     pub text_characters: u32,
+    pub cover_path: Option<String>,
     toc: Vec<TocEntry>,
     files: Vec<ContentFile>,
     archive: Archive,
@@ -314,6 +315,7 @@ pub fn read(bytes: Vec<u8>) -> Option<TocBook> {
     );
 
     let metadata = child(root, "metadata");
+    let cover_path = find_cover_path(&manifest, metadata);
     let title = metadata
         .and_then(|node| child(node, "title"))
         .map_or_else(String::new, text);
@@ -328,10 +330,56 @@ pub fn read(bytes: Vec<u8>) -> Option<TocBook> {
         title,
         authors,
         text_characters: text_characters as u32,
+        cover_path,
         toc,
         files: content,
         archive,
     })
+}
+
+fn find_cover_path(manifest: &HashMap<&str, Resource<'_>>, metadata: Option<Node<'_, '_>>) -> Option<String> {
+    // 1. EPUB 3 cover-image property
+    if let Some(item) = manifest.values().find(|item| {
+        item.media_type.starts_with("image/")
+            && item
+                .properties
+                .split_whitespace()
+                .any(|prop| prop == "cover-image")
+    }) {
+        return Some(item.path.clone());
+    }
+
+    // 2. EPUB 2 <meta name="cover" content="..."/>
+    if let Some(meta_content) = metadata.and_then(|node| {
+        node.children()
+            .filter(|child| child.has_tag_name("meta"))
+            .find(|child| child.attribute("name").is_some_and(|name| name.eq_ignore_ascii_case("cover")))
+            .and_then(|child| child.attribute("content"))
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+    }) {
+        if let Some(item) = manifest
+            .get(meta_content)
+            .filter(|item| item.media_type.starts_with("image/"))
+        {
+            return Some(item.path.clone());
+        }
+        if let Some(item) = manifest.values().find(|item| {
+            item.media_type.starts_with("image/")
+                && (item.path == meta_content || item.path.ends_with(&format!("/{meta_content}")))
+        }) {
+            return Some(item.path.clone());
+        }
+    }
+
+    // 3. Fallback: manifest item with id "cover" or "cover-image"
+    manifest
+        .iter()
+        .find(|(id, item)| {
+            item.media_type.starts_with("image/")
+                && (id.eq_ignore_ascii_case("cover") || id.eq_ignore_ascii_case("cover-image"))
+        })
+        .map(|(_, item)| item.path.clone())
 }
 
 fn unwrap_svg_images(mut html: String) -> String {

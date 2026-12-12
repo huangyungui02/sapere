@@ -19,6 +19,7 @@ pub(crate) struct Episode {
     pub author: Option<String>,
     pub show_title: Option<String>,
     pub description: Option<String>,
+    pub cover_url: Option<String>,
     audio_url: Url,
     format: AudioFormat,
 }
@@ -222,11 +223,25 @@ fn parse_episode(page: &str) -> Result<Episode, String> {
             let text = meta.trim();
             (!text.is_empty()).then(|| text.to_owned())
         });
+    let og_image = doc
+        .select_single("meta[property='og:image']")
+        .attr("content");
+    let cover_url = [
+        field("/image/picUrl"),
+        field("/podcast/image/picUrl"),
+        og_image.as_deref(),
+    ]
+    .into_iter()
+    .flatten()
+    .map(str::trim)
+    .find(|value| Url::parse(value).is_ok_and(|url| is_https(&url)))
+    .map(str::to_owned);
     Ok(Episode {
         title: title.to_owned(),
         author: author.map(str::to_owned),
         show_title: show_title.map(str::to_owned),
         description,
+        cover_url,
         audio_url,
         format,
     })

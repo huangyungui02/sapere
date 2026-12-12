@@ -19,6 +19,7 @@ const IMAGE_EXTENSIONS: &[&str] = &["jpg", "jpeg", "png", "gif", "webp", "svg", 
 pub struct ExtractedBook {
     pub title: String,
     pub authors: Vec<String>,
+    pub cover: Option<String>,
     pub text_characters: u32,
     pub ai_chapter_plan: bool,
     pub chapters: Vec<Chapter>,
@@ -97,13 +98,36 @@ pub fn extract(
     if chapters.is_empty() {
         return Err("EPUB 中没有可读取的正文。".into());
     }
+    let cover = save_cover(&mut book, directory)?;
     Ok(ExtractedBook {
         title: book.title,
         authors: book.authors,
+        cover,
         text_characters: book.text_characters,
         ai_chapter_plan,
         chapters,
     })
+}
+
+fn save_cover(book: &mut TocBook, directory: &Path) -> Result<Option<String>, String> {
+    let Some(path) = book.cover_path.clone() else {
+        return Ok(None);
+    };
+    let Some(extension) = path
+        .rsplit_once('.')
+        .map(|(_, ext)| ext.to_ascii_lowercase())
+        .filter(|ext| IMAGE_EXTENSIONS.contains(&ext.as_str()))
+    else {
+        return Ok(None);
+    };
+    let Some(bytes) = book.read_image(&path) else {
+        return Ok(None);
+    };
+    let filename = format!("cover.{extension}");
+    fs::create_dir_all(directory)
+        .and_then(|()| fs::write(directory.join(&filename), bytes))
+        .map_err(|error| format!("无法保存书籍封面：{error}"))?;
+    Ok(Some(filename))
 }
 
 fn save_images(

@@ -6,7 +6,10 @@ use tauri::{
 };
 
 use crate::{
-    database::{Book, BookPreview, Library, Podcast, Point, PointChatDelta, PointSource, SettingsView},
+    database::{
+        BookListItem, BookPreview, Library, Podcast, Point, PointChatDelta, PointSource,
+        SettingsView,
+    },
     epub::{analysis, chapters},
     podcast::ExtractProgress,
 };
@@ -40,7 +43,7 @@ pub(crate) async fn save_gemini_api_key(
 }
 
 #[tauri::command]
-pub(crate) async fn list_books(library: State<'_, Library>) -> Result<Vec<Book>, String> {
+pub(crate) async fn list_books(library: State<'_, Library>) -> Result<Vec<BookListItem>, String> {
     library.list().await
 }
 
