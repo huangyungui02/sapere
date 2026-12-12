@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { CodeXml, Sparkles } from "@lucide/svelte";
+  import { Sparkles } from "@lucide/svelte";
   import { Button } from "#lib/components/ui/button/index.js";
   import { renderMarkdown } from "#lib/markdown.js";
   import type { BookPreview } from "#lib/types.js";
@@ -16,7 +16,6 @@
     onAnalyze: (book: BookPreview) => void;
   } = $props();
 
-  let showSource = $state(false);
   let reader = $state<HTMLElement>();
 
   const chapter = $derived(selected === null ? undefined : book.chapters[selected]);
@@ -34,8 +33,26 @@
     }),
   );
   const renderedHtml = $derived(
-    chapter && !showSource ? renderMarkdown(chapter.markdown, book.directory) : "",
+    chapter ? renderMarkdown(chapter.markdown, book.directory) : "",
   );
+  const hideChapterHeading = $derived(
+    Boolean(chapter && markdownStartsWithTitle(chapter.markdown, chapter.title)),
+  );
+
+  function normalizeHeadingText(text: string): string {
+    return text
+      .replace(/^[#>*_\-\s]+/gm, "")
+      .replace(/[*_`~]/g, "")
+      .replace(/[\s\u3000]+/g, "")
+      .toLowerCase();
+  }
+
+  function markdownStartsWithTitle(markdown: string, title: string): boolean {
+    const normalizedTitle = normalizeHeadingText(title);
+    if (!normalizedTitle) return false;
+    const leading = markdown.trimStart().slice(0, Math.max(title.length * 4, 160));
+    return normalizeHeadingText(leading).startsWith(normalizedTitle);
+  }
 
   $effect(() => {
     void selected;
@@ -70,8 +87,8 @@
           {/if}
         </div>
       </div>
-      <div class="flex flex-wrap items-center gap-1.5">
-        {#if analyzedCount < book.chapters.length || canSummarize}
+      {#if analyzedCount < book.chapters.length || canSummarize}
+        <div class="flex flex-wrap items-center gap-1.5">
           <Button
             variant="outline"
             size="sm"
@@ -81,21 +98,8 @@
             <Sparkles data-icon="inline-start" aria-hidden="true" />
             {canSummarize ? "生成简介" : analyzedCount ? "继续提炼" : "提炼章节"}
           </Button>
-        {/if}
-        {#if chapter}
-          <Button
-            variant="ghost"
-            size="sm"
-            onclick={() => {
-              showSource = !showSource;
-              reader?.scrollTo(0, 0);
-            }}
-          >
-            <CodeXml data-icon="inline-start" aria-hidden="true" />
-            {showSource ? "查看预览" : "查看 Markdown"}
-          </Button>
-        {/if}
-      </div>
+        </div>
+      {/if}
     </div>
   </div>
 
@@ -107,7 +111,12 @@
     class="min-h-0 flex-1 overflow-auto overscroll-contain outline-none [overflow-anchor:none] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
   >
     <div class="mx-auto max-w-3xl px-5 pt-7 pb-12 sm:px-10 sm:pt-10">
-      <h3 id="chapter-title" class="mb-6 wrap-anywhere text-2xl font-semibold tracking-tight sm:text-3xl">
+      <h3
+        id="chapter-title"
+        class={hideChapterHeading
+          ? "sr-only"
+          : "mb-6 wrap-anywhere text-2xl font-semibold tracking-tight sm:text-3xl"}
+      >
         {chapter?.title ?? "全书概览"}
       </h3>
       {#if chapter}
@@ -129,14 +138,10 @@
           </details>
         {/if}
 
-        {#if showSource}
-          <pre class="rounded-lg border bg-muted/40 p-4 text-sm leading-relaxed wrap-anywhere whitespace-pre-wrap">{chapter.markdown}</pre>
-        {:else}
-          <article class="typeset wrap-anywhere text-[0.9375rem] sm:text-base">
-            <!-- eslint-disable-next-line svelte/no-at-html-tags -->
-            {@html renderedHtml}
-          </article>
-        {/if}
+        <article class="typeset wrap-anywhere text-[0.9375rem] sm:text-base">
+          <!-- eslint-disable-next-line svelte/no-at-html-tags -->
+          {@html renderedHtml}
+        </article>
       {:else}
         {#if book.summary}
           <section class="mb-8 border-b pb-7" aria-labelledby="book-summary-title">
