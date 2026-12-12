@@ -10,7 +10,7 @@ use surrealdb::types::{RecordId, SurrealValue};
 
 use crate::{
     podcast::{TranscriptSegment, format_transcript},
-    providers::gemini::{ChatTurn, GeminiClient, ThinkingLevel},
+    providers::gemini::{ChatTurn, GeminiClient, ThinkingLevel, thinking_levels_for_model},
 };
 
 use super::{Library, database_error};
@@ -250,6 +250,8 @@ impl Library {
         &self,
         point_id: &str,
         message: &str,
+        model: Option<&str>,
+        thinking_level: Option<&str>,
         on_delta: Arc<dyn Fn(PointChatDelta) + Send + Sync>,
     ) -> Result<Point, String> {
         validate_point_id(point_id)?;
@@ -260,6 +262,8 @@ impl Library {
         if user_text.chars().count() > MAX_MESSAGE_CHARS {
             return Err(format!("输入内容不能超过 {MAX_MESSAGE_CHARS} 字。"));
         }
+        let resolved_model = resolve_chat_model(model)?;
+        let resolved_thinking = resolve_thinking_level(resolved_model, thinking_level);
 
         let lock = self.point_chat_lock(point_id).await;
         let _chat = lock.lock().await;
@@ -297,10 +301,10 @@ impl Library {
         let client = GeminiClient::new(api_key)?;
         let assistant_text = client
             .stream_chat(
-                CHAT_MODEL,
+                resolved_model,
                 &system_instruction,
                 &turns,
-                ThinkingLevel::Low,
+                resolved_thinking,
                 Duration::from_secs(120),
                 |piece| {
                     on_delta(PointChatDelta {
@@ -449,6 +453,33 @@ fn validate_point_id(point_id: &str) -> Result<(), String> {
         return Ok(());
     }
     Err("无效的认知要点 ID。".into())
+}
+
+fn resolve_chat_model(model: Option<&str>) -> Result<&str, String> {
+    let Some(raw) = model.map(str::trim).filter(|value| !value.is_empty()) else {
+        return Ok(CHAT_MODEL);
+    };
+    if raw.len() <= 128
+        && raw
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+    {
+        return Ok(raw);
+    }
+    Err("无效的模型名称。".into())
+}
+
+fn resolve_thinking_level(model: &str, requested: Option<&str>) -> Option<ThinkingLevel> {
+    let (supported, default_level) = thinking_levels_for_model(model);
+    if supported.is_empty() {
+        return None;
+    }
+    if let Some(level) = requested.and_then(ThinkingLevel::parse)
+        && supported.contains(&level)
+    {
+        return Some(level);
+    }
+    default_level.or_else(|| supported.first().copied())
 }
 
 fn validate_status(status: &str) -> Result<&str, String> {

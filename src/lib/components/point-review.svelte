@@ -1,10 +1,11 @@
 <script lang="ts">
   import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
-  import { tick } from "svelte";
+  import { onMount, tick } from "svelte";
   import {
     ArrowUp,
     BookmarkCheck,
     BookOpen,
+    Brain,
     Check,
     ChevronLeft,
     ChevronRight,
@@ -20,10 +21,18 @@
   } from "@lucide/svelte";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as InputGroup from "#lib/components/ui/input-group/index.js";
+  import * as Select from "#lib/components/ui/select/index.js";
   import { Spinner } from "#lib/components/ui/spinner/index.js";
   import { Textarea } from "#lib/components/ui/textarea/index.js";
   import { renderMarkdown } from "#lib/markdown.js";
-  import type { PointChatDelta, PointItem, PointSource, PointStatus } from "#lib/types.js";
+  import type {
+    GeminiModelInfo,
+    PointChatDelta,
+    PointItem,
+    PointSource,
+    PointStatus,
+    ThinkingLevel,
+  } from "#lib/types.js";
 
   const QUICK_PROMPTS = [
     "帮我理解",
@@ -31,6 +40,38 @@
     "怎么应用到实际",
     "有什么前提或局限",
   ] as const;
+
+  const THINKING_LABELS: Record<ThinkingLevel, string> = {
+    minimal: "极低",
+    low: "低",
+    medium: "中",
+    high: "高",
+    xhigh: "极高",
+  };
+
+  const FALLBACK_MODELS: GeminiModelInfo[] = [
+    {
+      id: "gemini-4-hydrogen",
+      display_name: "Gemini 4 Hydrogen",
+      thinking_levels: ["low", "medium", "high", "xhigh"],
+      default_thinking: "low",
+    },
+    {
+      id: "gemini-4-neon",
+      display_name: "Gemini 4 Neon",
+      thinking_levels: ["low", "medium", "high", "xhigh"],
+      default_thinking: "low",
+    },
+    {
+      id: "gemini-3-flash-preview",
+      display_name: "Gemini 3 Flash",
+      thinking_levels: ["minimal", "low", "medium", "high"],
+      default_thinking: "low",
+    },
+  ];
+
+  const MODEL_STORAGE_KEY = "sapere.pointChat.model";
+  const THINKING_STORAGE_KEY = "sapere.pointChat.thinking";
 
   const STATUS_TABS: { value: PointStatus; label: string }[] = [
     { value: "inbox", label: "待回顾" },
@@ -66,7 +107,86 @@
   let editingPointId = $state<string | null>(null);
   let editDraft = $state("");
   let savingContent = $state(false);
+  let models = $state.raw<GeminiModelInfo[]>(FALLBACK_MODELS);
+  let selectedModelId = $state("gemini-4-hydrogen");
+  let selectedThinking = $state<ThinkingLevel | "">("low");
   let scrollContainer = $state<HTMLElement>();
+
+  const currentModel = $derived(
+    models.find((item) => item.id === selectedModelId) ?? models[0] ?? null,
+  );
+
+  const availableThinkingLevels = $derived(currentModel?.thinking_levels ?? []);
+
+  const activeThinking = $derived.by<ThinkingLevel | null>(() => {
+    if (!availableThinkingLevels.length) return null;
+    if (selectedThinking && availableThinkingLevels.includes(selectedThinking)) {
+      return selectedThinking;
+    }
+    return currentModel?.default_thinking ?? availableThinkingLevels[0] ?? null;
+  });
+
+  onMount(() => {
+    try {
+      const savedModel = localStorage.getItem(MODEL_STORAGE_KEY);
+      if (savedModel) selectedModelId = savedModel;
+      const savedThinking = localStorage.getItem(THINKING_STORAGE_KEY) as ThinkingLevel | null;
+      if (savedThinking && savedThinking in THINKING_LABELS) {
+        selectedThinking = savedThinking;
+      }
+    } catch {
+      // Ignore storage access errors.
+    }
+
+    if (isTauri()) {
+      void invoke<GeminiModelInfo[]>("list_gemini_models")
+        .then((fetched) => {
+          if (!fetched.length) return;
+          models = fetched;
+          if (!fetched.some((item) => item.id === selectedModelId)) {
+            selectedModelId = fetched[0].id;
+          }
+          const matched = fetched.find((item) => item.id === selectedModelId) ?? fetched[0];
+          if (
+            matched.thinking_levels.length &&
+            (!selectedThinking || !matched.thinking_levels.includes(selectedThinking))
+          ) {
+            selectedThinking = matched.default_thinking ?? matched.thinking_levels[0];
+          }
+        })
+        .catch(() => {});
+    }
+  });
+
+  function handleModelChange(nextId: string) {
+    selectedModelId = nextId;
+    const matched = models.find((item) => item.id === nextId);
+    if (matched) {
+      if (!matched.thinking_levels.length) {
+        selectedThinking = "";
+      } else if (!selectedThinking || !matched.thinking_levels.includes(selectedThinking)) {
+        selectedThinking = matched.default_thinking ?? matched.thinking_levels[0];
+      }
+    }
+    try {
+      localStorage.setItem(MODEL_STORAGE_KEY, selectedModelId);
+      if (selectedThinking) {
+        localStorage.setItem(THINKING_STORAGE_KEY, selectedThinking);
+      }
+    } catch {
+      // Ignore storage errors.
+    }
+  }
+
+  function handleThinkingChange(nextLevel: string) {
+    if (!(nextLevel in THINKING_LABELS)) return;
+    selectedThinking = nextLevel as ThinkingLevel;
+    try {
+      localStorage.setItem(THINKING_STORAGE_KEY, selectedThinking);
+    } catch {
+      // Ignore storage errors.
+    }
+  }
 
   const counts = $derived.by(() => {
     let inbox = 0;
@@ -295,7 +415,6 @@
     const stream = new Channel<PointChatDelta>((event) => {
       if (sendingPointId === pointId) {
         streamingReply += event.delta;
-        void scrollToBottom();
       }
     });
 
@@ -303,6 +422,8 @@
       const updated = await invoke<PointItem>("chat_point", {
         pointId,
         message: trimmed,
+        model: currentModel?.id ?? null,
+        thinkingLevel: activeThinking,
         stream,
       });
       onPointUpdated(updated);
@@ -314,7 +435,6 @@
         pendingUserMessage = null;
         streamingReply = "";
       }
-      await scrollToBottom();
     }
   }
 
@@ -646,49 +766,110 @@
         </div>
 
         <div class="shrink-0 bg-background px-4 pt-2 pb-4 sm:px-8 sm:pb-5">
-          <form class="mx-auto max-w-2xl" onsubmit={handleFormSubmit}>
-            <InputGroup.Root class="rounded-2xl bg-background">
-              <InputGroup.Textarea
-                bind:value={draft}
-                placeholder="围绕这条要点和原文继续提问…"
-                rows={1}
-                disabled={sendingPointId !== null || busy}
-                class="min-h-11 max-h-36 px-3.5 pt-3 pb-1 text-sm"
-                onkeydown={handleTextareaKeydown}
-              />
-              <InputGroup.Addon align="block-end" class="justify-between gap-2 px-3 pb-2.5">
-                <div class="flex flex-wrap items-center gap-1.5">
-                  {#each QUICK_PROMPTS as prompt (prompt)}
-                    <InputGroup.Button
-                      size="xs"
-                      variant="outline"
-                      class="h-7 rounded-full border-border/70 bg-muted/35 px-2.5 text-xs font-normal text-muted-foreground hover:bg-muted hover:text-foreground"
-                      disabled={sendingPointId !== null || busy}
-                      onclick={() => void sendMessage(prompt)}
-                    >
-                      {prompt}
-                    </InputGroup.Button>
-                  {/each}
-                </div>
+          <div class="mx-auto flex max-w-2xl flex-col gap-2.5">
+            {#if !hasConversation}
+              <div class="flex flex-wrap items-center gap-1.5 px-1">
+                {#each QUICK_PROMPTS as prompt (prompt)}
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    class="h-7 rounded-full border-border/70 bg-background px-3 text-xs font-normal text-muted-foreground hover:bg-muted hover:text-foreground"
+                    disabled={sendingPointId !== null || busy}
+                    onclick={() => void sendMessage(prompt)}
+                  >
+                    {prompt}
+                  </Button>
+                {/each}
+              </div>
+            {/if}
 
-                <InputGroup.Button
-                  type="submit"
-                  size="icon-sm"
-                  variant="default"
-                  class="shrink-0 rounded-full"
-                  aria-label="发送"
-                  title="发送（Enter）"
-                  disabled={!draft.trim() || sendingPointId !== null || busy}
-                >
-                  {#if isChattingCurrent}
-                    <Spinner />
-                  {:else}
-                    <ArrowUp aria-hidden="true" />
-                  {/if}
-                </InputGroup.Button>
-              </InputGroup.Addon>
-            </InputGroup.Root>
-          </form>
+            <form onsubmit={handleFormSubmit}>
+              <InputGroup.Root class="rounded-2xl bg-background">
+                <InputGroup.Textarea
+                  bind:value={draft}
+                  placeholder="围绕这条要点和原文继续提问…"
+                  rows={1}
+                  disabled={sendingPointId !== null || busy}
+                  class="min-h-10 max-h-36 px-3.5 pt-2.5 pb-1 text-sm"
+                  onkeydown={handleTextareaKeydown}
+                />
+                <InputGroup.Addon align="block-end" class="justify-between gap-2 px-2.5 pb-2">
+                  <div class="flex flex-wrap items-center gap-1">
+                    <Select.Root
+                      type="single"
+                      value={currentModel?.id ?? ""}
+                      onValueChange={handleModelChange}
+                      disabled={sendingPointId !== null || busy}
+                    >
+                      <Select.Trigger
+                        size="sm"
+                        aria-label="选择模型"
+                        class="h-7 max-w-48 border-transparent bg-transparent px-2 text-xs font-medium text-muted-foreground shadow-none hover:bg-muted hover:text-foreground data-[size=sm]:h-7 [&_svg]:size-3.5"
+                      >
+                        <span class="truncate">
+                          {currentModel?.display_name ?? "选择模型"}
+                        </span>
+                      </Select.Trigger>
+                      <Select.Content align="start" side="top">
+                        <Select.Group>
+                          {#each models as item (item.id)}
+                            <Select.Item value={item.id} label={item.display_name}>
+                              {item.display_name}
+                            </Select.Item>
+                          {/each}
+                        </Select.Group>
+                      </Select.Content>
+                    </Select.Root>
+
+                    {#if availableThinkingLevels.length > 0 && activeThinking}
+                      <Select.Root
+                        type="single"
+                        value={activeThinking}
+                        onValueChange={handleThinkingChange}
+                        disabled={sendingPointId !== null || busy}
+                      >
+                        <Select.Trigger
+                          size="sm"
+                          aria-label="思考深度"
+                          class="h-7 border-transparent bg-transparent px-2 text-xs font-medium text-muted-foreground shadow-none hover:bg-muted hover:text-foreground data-[size=sm]:h-7 [&_svg]:size-3.5"
+                        >
+                          <span class="inline-flex items-center gap-1.5">
+                            <Brain aria-hidden="true" />
+                            <span>思考 · {THINKING_LABELS[activeThinking]}</span>
+                          </span>
+                        </Select.Trigger>
+                        <Select.Content align="start" side="top">
+                          <Select.Group>
+                            {#each availableThinkingLevels as level (level)}
+                              <Select.Item value={level} label={`思考 · ${THINKING_LABELS[level]}`}>
+                                {THINKING_LABELS[level]}
+                              </Select.Item>
+                            {/each}
+                          </Select.Group>
+                        </Select.Content>
+                      </Select.Root>
+                    {/if}
+                  </div>
+
+                  <InputGroup.Button
+                    type="submit"
+                    size="icon-sm"
+                    variant="default"
+                    class="shrink-0 rounded-full"
+                    aria-label="发送"
+                    title="发送（Enter）"
+                    disabled={!draft.trim() || sendingPointId !== null || busy}
+                  >
+                    {#if isChattingCurrent}
+                      <Spinner />
+                    {:else}
+                      <ArrowUp aria-hidden="true" />
+                    {/if}
+                  </InputGroup.Button>
+                </InputGroup.Addon>
+              </InputGroup.Root>
+            </form>
+          </div>
         </div>
       </div>
 

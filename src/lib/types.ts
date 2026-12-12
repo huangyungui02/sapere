@@ -104,6 +104,15 @@ export type PointSource =
       transcript: TranscriptSegment[];
     };
 
+export type ThinkingLevel = "minimal" | "low" | "medium" | "high" | "xhigh";
+
+export type GeminiModelInfo = {
+  id: string;
+  display_name: string;
+  thinking_levels: ThinkingLevel[];
+  default_thinking: ThinkingLevel | null;
+};
+
 export type PointChatDelta = {
   delta: string;
 };

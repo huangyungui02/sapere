@@ -53,6 +53,7 @@ pub fn run() {
             commands::update_point_content,
             commands::delete_point,
             commands::get_point_source,
+            commands::list_gemini_models,
             commands::chat_point
         ])
         .build(tauri::generate_context!())

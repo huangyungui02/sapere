@@ -12,6 +12,7 @@ use crate::{
     },
     epub::{analysis, chapters},
     podcast::ExtractProgress,
+    providers::gemini::{GeminiClient, GeminiModelInfo, fallback_models},
 };
 
 #[tauri::command]
@@ -158,16 +159,40 @@ pub(crate) async fn get_point_source(
 }
 
 #[tauri::command]
+pub(crate) async fn list_gemini_models(
+    library: State<'_, Library>,
+) -> Result<Vec<GeminiModelInfo>, String> {
+    let Ok(api_key) = library.resolve_gemini_api_key().await else {
+        return Ok(fallback_models());
+    };
+    let client = GeminiClient::new(api_key)?;
+    match client.list_models().await {
+        Ok(models) if !models.is_empty() => Ok(models),
+        _ => Ok(fallback_models()),
+    }
+}
+
+#[tauri::command]
 pub(crate) async fn chat_point(
     point_id: String,
     message: String,
+    model: Option<String>,
+    thinking_level: Option<String>,
     stream: Channel<PointChatDelta>,
     library: State<'_, Library>,
 ) -> Result<Point, String> {
     let on_delta = Arc::new(move |delta| {
         let _ = stream.send(delta);
     });
-    library.chat_point(&point_id, &message, on_delta).await
+    library
+        .chat_point(
+            &point_id,
+            &message,
+            model.as_deref(),
+            thinking_level.as_deref(),
+            on_delta,
+        )
+        .await
 }
 
 fn read_epub_request(request: Request<'_>) -> Result<(Vec<u8>, String), String> {
