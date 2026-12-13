@@ -85,42 +85,30 @@
 </script>
 
 <article class="overflow-hidden rounded-2xl border border-border/80 bg-card text-card-foreground shadow-xs">
-  <div class="p-6 sm:p-8">
-    <div class="mb-4 flex items-start justify-between gap-3">
-      <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-        <span class="inline-flex items-center gap-1.5 font-medium text-foreground/75">
-          {#if point.source_kind === "book"}
-            <BookOpen size={13} aria-hidden="true" class="shrink-0 text-muted-foreground" />
-          {:else}
-            <Podcast size={13} aria-hidden="true" class="shrink-0 text-muted-foreground" />
-          {/if}
-          <span class="wrap-anywhere">{point.source_title}</span>
-        </span>
-        {#if point.source_subtitle}
-          <span aria-hidden="true" class="text-muted-foreground/50">·</span>
-          <span class="wrap-anywhere">{point.source_subtitle}</span>
-        {/if}
-        {#if point.source_creator}
-          <span aria-hidden="true" class="text-muted-foreground/50">·</span>
-          <span class="wrap-anywhere">{point.source_creator}</span>
-        {/if}
-      </div>
-
-      {#if !isEditing}
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          class="-mt-0.5 -mr-1 shrink-0 text-muted-foreground hover:text-foreground"
-          aria-label="编辑要点"
-          title="编辑要点"
-          disabled={busy || updatingStatus}
-          onclick={startEditing}
-        >
-          <Pencil aria-hidden="true" />
-        </Button>
+  <header class="flex items-center justify-between gap-3 border-b border-border/60 bg-muted/20 px-6 py-2.5 sm:px-8">
+    <div class="flex min-w-0 flex-1 items-center gap-2 text-sm text-muted-foreground">
+      {#if point.source_kind === "book"}
+        <BookOpen aria-hidden="true" class="size-3.5 shrink-0" />
+      {:else}
+        <Podcast aria-hidden="true" class="size-3.5 shrink-0" />
       {/if}
+      <p class="min-w-0 truncate font-medium text-foreground/75" title={point.source_title}>
+        {point.source_title}
+      </p>
     </div>
+    <Button
+      variant={showSource ? "secondary" : "ghost"}
+      size="xs"
+      class="text-sm text-muted-foreground hover:text-foreground"
+      aria-expanded={showSource}
+      onclick={onToggleSource}
+    >
+      <FileText data-icon="inline-start" aria-hidden="true" />
+      {showSource ? "收起原文" : "查看原文"}
+    </Button>
+  </header>
 
+  <div class="p-6 sm:p-8">
     {#if isEditing}
       <div class="flex flex-col gap-3">
         <Textarea
@@ -156,7 +144,7 @@
     {/if}
   </div>
 
-  <div class="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 bg-muted/20 px-6 py-3 sm:px-8">
+  <div class="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2 border-t border-border/60 bg-muted/20 px-6 py-3 sm:px-8">
     <div class="flex flex-wrap items-center gap-2">
       {#if point.status === "inbox"}
         <Button size="sm" disabled={actionsDisabled} onclick={() => onSetStatus("useful")}>
@@ -172,28 +160,10 @@
           <BookmarkCheck data-icon="inline-start" aria-hidden="true" />
           沉淀
         </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          disabled={actionsDisabled}
-          onclick={() => onSetStatus("skipped")}
-        >
-          <SkipForward data-icon="inline-start" aria-hidden="true" />
-          跳过
-        </Button>
       {:else if point.status === "useful"}
         <Button size="sm" disabled={actionsDisabled} onclick={() => onSetStatus("settled")}>
           <BookmarkCheck data-icon="inline-start" aria-hidden="true" />
           沉淀
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          disabled={actionsDisabled}
-          onclick={() => onSetStatus("skipped")}
-        >
-          <SkipForward data-icon="inline-start" aria-hidden="true" />
-          跳过
         </Button>
       {:else if point.status === "settled"}
         <Button
@@ -225,6 +195,20 @@
           沉淀
         </Button>
       {/if}
+      {#if !isEditing}
+        <Button
+          variant="ghost"
+          size="sm"
+          class="text-muted-foreground hover:text-foreground"
+          aria-label="编辑要点"
+          title="编辑要点"
+          disabled={actionsDisabled}
+          onclick={startEditing}
+        >
+          <Pencil data-icon="inline-start" aria-hidden="true" />
+          <span class="hidden sm:inline">编辑</span>
+        </Button>
+      {/if}
       <Button
         variant="ghost"
         size="sm"
@@ -237,14 +221,17 @@
       </Button>
     </div>
 
-    <Button
-      variant={showSource ? "secondary" : "ghost"}
-      size="sm"
-      class="text-muted-foreground hover:text-foreground"
-      onclick={onToggleSource}
-    >
-      <FileText data-icon="inline-start" aria-hidden="true" />
-      {showSource ? "收起原文" : "查看原文"}
-    </Button>
+    {#if point.status === "inbox" || point.status === "useful"}
+      <Button
+        variant="ghost"
+        size="sm"
+        class="text-muted-foreground hover:text-foreground"
+        disabled={actionsDisabled}
+        onclick={() => onSetStatus("skipped")}
+      >
+        <SkipForward data-icon="inline-start" aria-hidden="true" />
+        跳过
+      </Button>
+    {/if}
   </div>
 </article>
