@@ -21,7 +21,6 @@ pub struct ExtractedBook {
     pub authors: Vec<String>,
     pub cover: Option<String>,
     pub text_characters: u32,
-    pub ai_chapter_plan: bool,
     pub chapters: Vec<Chapter>,
 }
 
@@ -52,7 +51,7 @@ pub fn extract(
 ) -> Result<ExtractedBook, String> {
     let mut images = HashMap::new();
     let mut chapters = Vec::new();
-    let (sections, ai_chapter_plan) = book
+    let sections = book
         .sections(plan)
         .ok_or("无法从 EPUB 读取有效的章节目录。")?;
     for section in sections {
@@ -104,7 +103,6 @@ pub fn extract(
         authors: book.authors,
         cover,
         text_characters: book.text_characters,
-        ai_chapter_plan,
         chapters,
     })
 }

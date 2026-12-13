@@ -21,7 +21,7 @@
   const chapter = $derived(selected === null ? undefined : book.chapters[selected]);
   const analyzedCount = $derived(book.chapters.filter((item) => item.analysis).length);
   const hasSummaries = $derived(
-    book.chapters.some((item) => item.analysis?.is_substantive && item.analysis.summary.trim()),
+    book.chapters.some((item) => item.analysis?.summary),
   );
   const canSummarize = $derived(
     !book.summary && analyzedCount === book.chapters.length && hasSummaries,
@@ -128,8 +128,6 @@
             </h4>
             {@render pointList(chapter.analysis.points, "gap-2 text-sm leading-relaxed")}
           </aside>
-        {:else if chapter.analysis?.is_substantive === false}
-          <p class="mb-6 text-sm text-muted-foreground">非正文</p>
         {/if}
         {#if chapter.analysis?.summary}
           <details class="mb-7 rounded-lg border px-4 py-3 text-sm">

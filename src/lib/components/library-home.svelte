@@ -3,7 +3,7 @@
   import { BookOpenText, Layers, Plus, Podcast, Settings, Trash2 } from "@lucide/svelte";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as ContextMenu from "#lib/components/ui/context-menu/index.js";
-  import type { Book, PodcastItem, SettingsView } from "#lib/types.js";
+  import type { Book, PodcastMetadata, SettingsView } from "#lib/types.js";
 
   let {
     books,
@@ -21,7 +21,7 @@
     onDeletePodcast,
   }: {
     books: Book[];
-    podcasts: PodcastItem[];
+    podcasts: PodcastMetadata[];
     inboxPointCount: number;
     settings: SettingsView | null;
     busy: boolean;
@@ -32,7 +32,7 @@
     onSelectBook: (bookId: string) => void;
     onSelectPodcast: (episodeId: string) => void;
     onDeleteBook: (book: Book) => void;
-    onDeletePodcast: (episode: PodcastItem) => void;
+    onDeletePodcast: (episode: PodcastMetadata) => void;
   } = $props();
 
   let failedCovers = $state<Record<string, true>>({});

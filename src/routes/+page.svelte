@@ -20,12 +20,13 @@
     GeminiModelInfo,
     PodcastExtractProgress,
     PodcastItem,
+    PodcastMetadata,
     PointItem,
     SettingsView,
   } from "#lib/types.js";
 
   let books = $state.raw<Book[]>([]);
-  let podcasts = $state.raw<PodcastItem[]>([]);
+  let podcasts = $state.raw<PodcastMetadata[]>([]);
   let points = $state.raw<PointItem[]>([]);
   let settings = $state.raw<SettingsView | null>(null);
   let geminiModels = $state.raw<GeminiModelInfo[]>([]);
@@ -59,7 +60,7 @@
   }
 
   async function refreshPodcasts() {
-    podcasts = await invoke<PodcastItem[]>("list_podcasts");
+    podcasts = await invoke<PodcastMetadata[]>("list_podcasts");
   }
 
   async function refreshPoints() {
@@ -179,12 +180,46 @@
     selectedChapter = index;
   }
 
+  function syncReaderPoints(source: PointItem) {
+    const sourcePoints = () =>
+      points
+        .filter(
+          (point) =>
+            point.source_kind === source.source_kind &&
+            point.source_id === source.source_id &&
+            point.chapter_number === source.chapter_number,
+        )
+        .sort((a, b) => a.position - b.position)
+        .map((point) => point.content);
+
+    if (source.source_kind === "book" && preview?.book_id === source.source_id) {
+      preview = {
+        ...preview,
+        chapters: preview.chapters.map((chapter) =>
+          chapter.number === source.chapter_number && chapter.analysis
+            ? { ...chapter, analysis: { ...chapter.analysis, points: sourcePoints() } }
+            : chapter,
+        ),
+      };
+    } else if (
+      source.source_kind === "podcast" &&
+      podcast?.episode_id === source.source_id &&
+      podcast.analysis
+    ) {
+      podcast = { ...podcast, analysis: { ...podcast.analysis, points: sourcePoints() } };
+    }
+  }
+
   function handlePointUpdated(updated: PointItem) {
-    points = points.map((item) => (item.point_id === updated.point_id ? updated : item));
+    const previous = points.find((point) => point.point_id === updated.point_id);
+    points = points.map((point) => (point.point_id === updated.point_id ? updated : point));
+    if (previous?.content !== updated.content) syncReaderPoints(updated);
   }
 
   function handlePointDeleted(pointId: string) {
-    points = points.filter((item) => item.point_id !== pointId);
+    const deleted = points.find((point) => point.point_id === pointId);
+    points = points.filter((point) => point.point_id !== pointId);
+    if (deleted) syncReaderPoints(deleted);
   }
 
   function triggerImportEpub() {
@@ -223,9 +258,7 @@
   }
 
   function hasChapterSummaries(book: BookPreview) {
-    return book.chapters.some(
-      (item) => item.analysis?.is_substantive && item.analysis.summary.trim(),
-    );
+    return book.chapters.some((item) => item.analysis?.summary);
   }
 
   async function openBook(bookId: string) {

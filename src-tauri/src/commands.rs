@@ -7,8 +7,8 @@ use tauri::{
 
 use crate::{
     database::{
-        BookListItem, BookPreview, Library, Podcast, Point, PointChatDelta, PointSource,
-        SettingsView,
+        BookListItem, BookPreview, Library, Podcast, PodcastMetadata, Point, PointChatDelta,
+        PointSource, SettingsView,
     },
     epub::{analysis, chapters},
     podcast::ExtractProgress,
@@ -79,7 +79,9 @@ pub(crate) async fn delete_book(book_id: String, library: State<'_, Library>) ->
 }
 
 #[tauri::command]
-pub(crate) async fn list_podcasts(library: State<'_, Library>) -> Result<Vec<Podcast>, String> {
+pub(crate) async fn list_podcasts(
+    library: State<'_, Library>,
+) -> Result<Vec<PodcastMetadata>, String> {
     library.list_podcasts().await
 }
 

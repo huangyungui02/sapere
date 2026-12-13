@@ -188,25 +188,26 @@ fn sends_only_titles_and_keeps_only_selected_chapter_ranges() {
     };
 
     let book = import(vec![1]);
-    assert!(book.ai_chapter_plan);
     assert_eq!(book.chapters.len(), 1);
     assert_eq!(book.chapters[0].title, "目录第一章");
     assert!(!book.chapters[0].markdown.contains("第二章"));
 
     let book = import(vec![3]);
-    assert!(book.ai_chapter_plan);
     assert_eq!(book.chapters.len(), 1);
     assert!(book.chapters[0].markdown.contains("第二章续页"));
     assert!(!book.chapters[0].markdown.contains("第一章"));
 
     let book = import(vec![0]);
-    assert!(book.ai_chapter_plan);
     assert_eq!(book.chapters.len(), 1);
     assert_eq!(book.chapters[0].title, "第一部分");
     assert!(book.chapters[0].markdown.contains("第一章原文"));
     assert!(book.chapters[0].markdown.contains("第二章原文"));
 
     let book = import(vec![0, 1]);
-    assert!(!book.ai_chapter_plan);
-    assert_eq!(book.chapters.len(), 2);
+    let titles: Vec<_> = book
+        .chapters
+        .iter()
+        .map(|chapter| chapter.title.as_str())
+        .collect();
+    assert_eq!(titles, ["目录第一章", "目录第二章"]);
 }

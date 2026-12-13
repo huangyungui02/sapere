@@ -1,5 +1,4 @@
 export type ChapterAnalysis = {
-  is_substantive: boolean;
   points: string[];
   summary: string;
 };
@@ -23,7 +22,6 @@ export type BookPreview = Omit<Book, "cover_path"> & {
   chapters: Chapter[];
   summary: string | null;
   text_characters: number | null;
-  ai_chapter_plan: boolean | null;
 };
 
 export type PodcastAnalysis = {
@@ -36,7 +34,7 @@ export type TranscriptSegment = {
   text: string;
 };
 
-export type PodcastItem = {
+export type PodcastMetadata = {
   episode_id: string;
   title: string;
   author: string | null;
@@ -44,6 +42,9 @@ export type PodcastItem = {
   description: string | null;
   cover_url: string | null;
   audio_url: string | null;
+};
+
+export type PodcastItem = PodcastMetadata & {
   transcript: TranscriptSegment[] | null;
   analysis: PodcastAnalysis | null;
 };

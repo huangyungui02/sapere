@@ -128,13 +128,13 @@ impl TocBook {
     pub fn sections(
         &self,
         plan: Option<&super::analysis::ImportPlan>,
-    ) -> Option<(Vec<Section>, bool)> {
+    ) -> Option<Vec<Section>> {
         if let Some(plan) = plan
             && let Some(ranges) = self.planned_ranges(plan)
             && let Some(sections) = self.slice_sections(ranges)
             && sections.iter().any(|section| !section.parts.is_empty())
         {
-            return Some((sections, true));
+            return Some(sections);
         }
 
         // Keep the original navigation import available when Gemini is unavailable.
@@ -164,7 +164,6 @@ impl TocBook {
             ranges.push((start, stop, self.toc[id].title.as_str()));
         }
         self.slice_sections(ranges)
-            .map(|sections| (sections, false))
     }
 
     fn planned_ranges(
