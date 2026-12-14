@@ -14,7 +14,9 @@ use crate::epub::{
     chapters::{self, Chapter},
 };
 
-use super::{Library, database_error};
+use super::{
+    Library, PointRetention, database_error, points::DETACH_POINT_SOURCES, write_point_transaction,
+};
 
 #[derive(Clone, Serialize, SurrealValue)]
 #[surreal(crate = "surrealdb::types")]
@@ -218,15 +220,20 @@ impl Library {
 
         let api_key = self.resolve_gemini_api_key().await?;
         let analysis = analysis::analyze(
-            api_key,
+            api_key.clone(),
             &book.title,
             &book.authors,
             &chapter.title,
             &chapter.markdown,
         )
         .await?;
-        self.save_source_analysis(chapter.id, analysis.summary.clone(), &analysis.points)
-            .await?;
+        self.save_source_analysis(
+            chapter.id,
+            analysis.summary.clone(),
+            &analysis.points,
+            Some(api_key),
+        )
+        .await?;
         Ok(analysis)
     }
 
@@ -262,22 +269,28 @@ impl Library {
         self.save_book_summary(book_id, &sources, summary).await
     }
 
-    pub async fn delete(&self, book_id: &str) -> Result<(), String> {
+    pub(crate) async fn delete(
+        &self,
+        book_id: &str,
+        point_retention: PointRetention,
+    ) -> Result<(), String> {
         validate_id(book_id)?;
         let _access = self.access.lock().await;
-        self.db
-            .query(
-                "BEGIN;
-                 LET $chapters = SELECT VALUE id FROM chapter WHERE book = $book;
-                 DELETE point WHERE source IN $chapters RETURN NONE;
+        let delete_points = point_retention.delete_statement();
+        write_point_transaction(|| {
+            self.db
+                .query(format!(
+                    "BEGIN;
+                 LET $sources = SELECT VALUE id FROM chapter WHERE book = $book;
+                 {delete_points}
+                 {DETACH_POINT_SOURCES}
                  DELETE chapter WHERE book = $book RETURN NONE;
                  DELETE $book RETURN NONE;
-                 COMMIT;",
-            )
-            .bind(("book", RecordId::new("book", book_id.to_owned())))
-            .await
-            .and_then(|response| response.check())
-            .map_err(database_error)?;
+                 COMMIT;"
+                ))
+                .bind(("book", RecordId::new("book", book_id.to_owned())))
+        })
+        .await?;
         remove_directory(&self.books.join(book_id))
     }
 
@@ -457,7 +470,7 @@ mod tests {
                     (ids[1].clone(), vec![], "本章介绍练习的背景。"),
                 ] {
                     library
-                        .save_source_analysis(id, summary.into(), &points)
+                        .save_source_analysis(id, summary.into(), &points, None)
                         .await
                         .unwrap();
                 }
@@ -503,8 +516,12 @@ mod tests {
                 assert!(without_points.points.is_empty());
                 assert_eq!(without_points.summary, "本章介绍练习的背景。");
 
-                library.delete(&expected_id).await.unwrap();
+                library.delete(&expected_id, PointRetention::KeepAll).await.unwrap();
                 assert!(library.get(&expected_id).await.is_err());
+                let retained = library.list_points().await.unwrap();
+                assert_eq!(retained.len(), 1);
+                assert_eq!(retained[0].status, "inbox");
+                assert!(retained[0].source_deleted);
                 assert!(
                     library
                         .save_book_summary(&expected_id, &sources, summary.into())
@@ -514,7 +531,12 @@ mod tests {
                 assert!(!first.directory.exists());
                 assert!(
                     library
-                        .save_source_analysis(ids[0].clone(), analysis.summary, &analysis.points)
+                        .save_source_analysis(
+                            ids[0].clone(),
+                            analysis.summary,
+                            &analysis.points,
+                            None
+                        )
                         .await
                         .is_err()
                 );
@@ -528,7 +550,37 @@ mod tests {
                 assert_eq!(remaining, vec![RecordId::new("book", other_id.clone()); 2]);
                 assert_eq!(library.list().await.unwrap()[0].book_id, other_id);
                 assert!(other.directory.join("assets/1.svg").is_file());
-                library.delete(&expected_id).await.unwrap();
+                library
+                    .import(toc_fixture(false), "reimported.epub".into(), offline)
+                    .await
+                    .unwrap();
+                let chapter: Option<RecordId> = library
+                    .db
+                    .query("SELECT VALUE id FROM ONLY chapter WHERE book = $book AND number = 1 LIMIT 1;")
+                    .bind(("book", RecordId::new("book", expected_id.clone())))
+                    .await
+                    .unwrap()
+                    .take(0)
+                    .unwrap();
+                library
+                    .save_source_analysis(
+                        chapter.unwrap(),
+                        "重新提炼的摘要。".into(),
+                        &["重新提炼的要点。".into(), "另一条新要点。".into()],
+                        None,
+                    )
+                    .await
+                    .unwrap();
+                let new_point = library
+                    .list_points()
+                    .await
+                    .unwrap()
+                    .into_iter()
+                    .find(|point| !point.source_deleted)
+                    .unwrap();
+                library.update_point_status(&new_point.point_id, "useful").await.unwrap();
+                library.delete(&expected_id, PointRetention::DeleteAll).await.unwrap();
+                assert_eq!(library.list_points().await.unwrap(), retained);
                 library.shutdown().await.unwrap();
             }))
             .unwrap();

@@ -13,21 +13,71 @@ use crate::{
     providers::gemini::{ChatTurn, GeminiClient, ThinkingLevel, thinking_levels_for_model},
 };
 
-use super::{Library, database_error};
+use super::{Library, database_error, write_point_transaction};
 
 const CHAT_MODEL: &str = "gemini-4-hydrogen";
 const MAX_MESSAGE_CHARS: usize = 2000;
-const MAX_POINT_CONTENT_CHARS: usize = 2000;
+const MIN_POINT_SIMILARITY: f64 = 0.65;
 
-const SELECT_POINTS: &str = "SELECT *, <string> record::id(id) AS point_id,
-    IF record::tb(source) = 'chapter' { 'book' } ELSE { 'podcast' } AS source_kind,
-    IF record::tb(source) = 'chapter' { <string> record::id(source.book) }
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum PointRetention {
+    KeepAll,
+    KeepUseful,
+    DeleteAll,
+}
+
+impl PointRetention {
+    pub(super) fn delete_statement(self) -> &'static str {
+        match self {
+            Self::KeepAll => "",
+            Self::KeepUseful => {
+                "DELETE point WHERE source IN $sources AND status != 'useful' RETURN NONE;"
+            }
+            Self::DeleteAll => "DELETE point WHERE source IN $sources RETURN NONE;",
+        }
+    }
+}
+
+pub(super) const DETACH_POINT_SOURCES: &str = "
+    UPDATE point SET
+        source_snapshot = IF record::tb(source) = 'chapter' {
+            {
+                kind: 'book',
+                id: <string> record::id(source.book),
+                title: source.book.title,
+                subtitle: source.title,
+                chapter_number: source.number,
+                creator: IF array::len(source.book.authors) > 0 {
+                    array::join(source.book.authors, '、')
+                } ELSE { NONE }
+            }
+        } ELSE {
+            {
+                kind: 'podcast',
+                id: <string> record::id(source),
+                title: source.podcast.title,
+                subtitle: source.title,
+                creator: source.author ?? source.podcast.author
+            }
+        },
+        source = NONE
+    WHERE source IN $sources RETURN NONE;";
+
+const SELECT_POINTS: &str = "SELECT source, content, status, position, created_at, reviewed_at,
+    messages, <string> record::id(id) AS point_id,
+    (source = NONE) AS source_deleted,
+    IF source = NONE { source_snapshot.kind ?? 'podcast' }
+        ELSE IF record::tb(source) = 'chapter' { 'book' } ELSE { 'podcast' } AS source_kind,
+    IF source = NONE { source_snapshot.id }
+        ELSE IF record::tb(source) = 'chapter' { <string> record::id(source.book ?? source) }
         ELSE { <string> record::id(source) } AS source_id,
-    IF record::tb(source) = 'chapter' { source.book.title }
-        ELSE { source.podcast.title } AS source_title,
-    source.number AS chapter_number,
-    source.title AS source_subtitle,
-    IF record::tb(source) = 'chapter' {
+    (IF source = NONE { source_snapshot.title }
+        ELSE IF record::tb(source) = 'chapter' { source.book.title }
+        ELSE { source.podcast.title }) ?? '原文已被删除' AS source_title,
+    source.number ?? source_snapshot.chapter_number AS chapter_number,
+    source.title ?? source_snapshot.subtitle AS source_subtitle,
+    IF source = NONE { source_snapshot.creator } ELSE IF record::tb(source) = 'chapter' {
         IF array::len(source.book.authors) > 0 {
             array::join(source.book.authors, '、')
         } ELSE { NONE }
@@ -47,9 +97,10 @@ pub(crate) struct PointMessage {
 pub(crate) struct Point {
     pub(crate) point_id: String,
     #[serde(skip)]
-    source: RecordId,
+    source: Option<RecordId>,
     pub(crate) source_kind: String,
     pub(crate) source_id: String,
+    pub(crate) source_deleted: bool,
     pub(crate) chapter_number: Option<u32>,
     pub(crate) source_title: String,
     pub(crate) source_subtitle: Option<String>,
@@ -62,9 +113,26 @@ pub(crate) struct Point {
     pub(crate) messages: Vec<PointMessage>,
 }
 
+#[derive(Serialize, SurrealValue)]
+#[surreal(crate = "surrealdb::types")]
+pub(crate) struct SimilarPoint {
+    point_id: String,
+    content: String,
+    source_title: String,
+    source_subtitle: Option<String>,
+    similarity: f64,
+}
+
+#[derive(SurrealValue)]
+#[surreal(crate = "surrealdb::types")]
+struct PointEmbedding {
+    embedding: Option<Vec<f64>>,
+}
+
 #[derive(Clone, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub(crate) enum PointSource {
+    Deleted,
     BookChapter {
         book_id: String,
         book_title: String,
@@ -113,20 +181,41 @@ fn now_millis() -> i64 {
         .unwrap_or(0)
 }
 
+async fn point_embeddings(api_key: Option<String>, points: &[String]) -> Vec<Vec<f64>> {
+    let Some(api_key) = api_key.filter(|_| !points.is_empty()) else {
+        return Vec::new();
+    };
+    let result = match GeminiClient::new(api_key) {
+        Ok(client) => client.embed_points(points).await,
+        Err(error) => Err(error),
+    };
+    match result {
+        Ok(embeddings) => embeddings,
+        Err(error) => {
+            eprintln!("无法生成认知要点向量：{error}");
+            Vec::new()
+        }
+    }
+}
+
 impl Library {
     pub(super) async fn save_source_analysis(
         &self,
         source: RecordId,
         summary: String,
         points: &[String],
+        api_key: Option<String>,
     ) -> Result<(), String> {
         if summary.trim().is_empty() {
             return Err("摘要不能为空。".into());
         }
+        let embeddings = point_embeddings(api_key, points).await;
         let _access = self.access.lock().await;
-        self.db
-            .query(
-                "BEGIN;
+        let created_at = now_millis();
+        write_point_transaction(|| {
+            self.db
+                .query(
+                    "BEGIN;
                  LET $updated = UPDATE $source SET summary = $summary
                      WHERE summary = NONE AND (record::tb(id) = 'chapter' OR transcript != NONE)
                      RETURN VALUE id;
@@ -135,21 +224,21 @@ impl Library {
                      CREATE type::record('point', <string> rand::uuid()) SET
                          source = $source,
                          content = $points[$position],
+                         embedding = $embeddings[$position],
                          position = $position,
                          status = 'inbox',
                          created_at = $created_at,
                          messages = [] RETURN NONE;
                  };
                  COMMIT;",
-            )
-            .bind(("source", source))
-            .bind(("summary", summary))
-            .bind(("points", points.to_vec()))
-            .bind(("created_at", now_millis()))
-            .await
-            .and_then(|response| response.check())
-            .map_err(database_error)?;
-        Ok(())
+                )
+                .bind(("source", source.clone()))
+                .bind(("summary", summary.clone()))
+                .bind(("points", points.to_vec()))
+                .bind(("embeddings", embeddings.clone()))
+                .bind(("created_at", created_at))
+        })
+        .await
     }
 
     pub async fn list_points(&self) -> Result<Vec<Point>, String> {
@@ -159,6 +248,47 @@ impl Library {
             .await?;
         sort_points(&mut points);
         Ok(points)
+    }
+
+    pub async fn list_similar_points(
+        &self,
+        point_id: &str,
+    ) -> Result<Option<Vec<SimilarPoint>>, String> {
+        validate_point_id(point_id)?;
+        let record = RecordId::new("point", point_id.to_owned());
+        let _access = self.access.lock().await;
+        let row: Option<PointEmbedding> = self
+            .db
+            .query("SELECT embedding FROM $record;")
+            .bind(("record", record.clone()))
+            .await
+            .and_then(|mut response| response.take(0))
+            .map_err(database_error)?;
+        let Some(embedding) = row.and_then(|row| row.embedding) else {
+            return Ok(None);
+        };
+        let matches = self
+            .db
+            .query(
+                "SELECT * FROM (
+                     SELECT <string> record::id(id) AS point_id, content,
+                         (IF source = NONE { source_snapshot.title }
+                             ELSE IF record::tb(source) = 'chapter' { source.book.title }
+                             ELSE { source.podcast.title }) ?? '原文已被删除' AS source_title,
+                         source.title ?? source_snapshot.subtitle AS source_subtitle,
+                         vector::similarity::cosine(embedding, $embedding) AS similarity
+                     FROM point
+                     WHERE status = 'useful' AND id != $record AND embedding != NONE
+                 ) WHERE similarity >= $minimum
+                 ORDER BY similarity DESC, point_id ASC LIMIT 3;",
+            )
+            .bind(("record", record))
+            .bind(("embedding", embedding))
+            .bind(("minimum", MIN_POINT_SIMILARITY))
+            .await
+            .and_then(|mut response| response.take(0))
+            .map_err(database_error)?;
+        Ok(Some(matches))
     }
 
     pub async fn update_point_status(&self, point_id: &str, status: &str) -> Result<Point, String> {
@@ -175,32 +305,6 @@ impl Library {
             .bind(("record", RecordId::new("point", point_id.to_owned())))
             .bind(("status", status.to_owned()))
             .bind(("reviewed_at", reviewed_at))
-            .await
-            .and_then(|response| response.check())
-            .map_err(database_error)?;
-        self.find_point(point_id)
-            .await?
-            .ok_or_else(|| "找不到这条认知要点。".into())
-    }
-
-    pub async fn update_point_content(
-        &self,
-        point_id: &str,
-        content: &str,
-    ) -> Result<Point, String> {
-        validate_point_id(point_id)?;
-        let content = content.trim();
-        if content.is_empty() {
-            return Err("认知要点内容不能为空。".into());
-        }
-        if content.chars().count() > MAX_POINT_CONTENT_CHARS {
-            return Err(format!("认知要点不能超过 {MAX_POINT_CONTENT_CHARS} 字。"));
-        }
-        let _access = self.access.lock().await;
-        self.db
-            .query("UPDATE $record SET content = $content RETURN NONE;")
-            .bind(("record", RecordId::new("point", point_id.to_owned())))
-            .bind(("content", content.to_owned()))
             .await
             .and_then(|response| response.check())
             .map_err(database_error)?;
@@ -353,18 +457,22 @@ impl Library {
     }
 
     async fn load_point_source(&self, point: &Point) -> Result<PointSource, String> {
-        match point.source.table.as_str() {
+        let Some(source) = &point.source else {
+            return Ok(PointSource::Deleted);
+        };
+        match source.table.as_str() {
             "chapter" => {
-                let chapter: ChapterSourceRow = self
+                let chapter: Option<ChapterSourceRow> = self
                     .db
-                    .select(point.source.clone())
+                    .select(source.clone())
                     .await
-                    .map_err(database_error)?
-                    .ok_or("找不到这条要点对应的章节。")?;
-                let book = self
-                    .find(&point.source_id)
-                    .await?
-                    .ok_or("原书已从书库删除。")?;
+                    .map_err(database_error)?;
+                let Some(chapter) = chapter else {
+                    return Ok(PointSource::Deleted);
+                };
+                let Some(book) = self.find(&point.source_id).await? else {
+                    return Ok(PointSource::Deleted);
+                };
                 Ok(PointSource::BookChapter {
                     directory: self.books.join(&book.book_id),
                     book_id: book.book_id,
@@ -376,16 +484,17 @@ impl Library {
                 })
             }
             "episode" => {
-                let episode: EpisodeSourceRow = self
+                let episode: Option<EpisodeSourceRow> = self
                     .db
-                    .select(point.source.clone())
+                    .select(source.clone())
                     .await
-                    .map_err(database_error)?
-                    .ok_or("原单集已从书库删除。")?;
-                let show = self
-                    .find_podcast_metadata(episode.podcast)
-                    .await?
-                    .ok_or("原节目已从书库删除。")?;
+                    .map_err(database_error)?;
+                let Some(episode) = episode else {
+                    return Ok(PointSource::Deleted);
+                };
+                let Some(show) = self.find_podcast_metadata(episode.podcast).await? else {
+                    return Ok(PointSource::Deleted);
+                };
                 Ok(PointSource::Podcast {
                     episode_id: episode.episode_id,
                     title: episode.title,
@@ -476,13 +585,17 @@ fn resolve_thinking_level(model: &str, requested: Option<&str>) -> Option<Thinki
 
 fn validate_status(status: &str) -> Result<&str, String> {
     match status {
-        "inbox" | "useful" | "settled" | "skipped" => Ok(status),
+        "inbox" | "useful" | "skipped" => Ok(status),
         _ => Err("无效的认知要点状态。".into()),
     }
 }
 
 fn build_chat_system_instruction(point: &Point, source: &PointSource) -> String {
     let (source_header, source_body) = match source {
+        PointSource::Deleted => (
+            format!("来源：{}", point.source_title),
+            "原文已被删除。请围绕要点讨论，不推测原作者的说法。".to_owned(),
+        ),
         PointSource::BookChapter {
             book_title,
             authors,
@@ -539,7 +652,8 @@ fn build_chat_system_instruction(point: &Point, source: &PointSource) -> String 
 mod tests {
     use super::*;
     use crate::{
-        epub::analysis::ImportPlan, podcast::analysis::PodcastAnalysis, tests::toc_fixture,
+        epub::analysis::ImportPlan, podcast::analysis::PodcastAnalysis,
+        providers::gemini::EMBEDDING_DIMENSIONS, tests::toc_fixture,
     };
 
     async fn offline(_: serde_json::Value) -> Result<ImportPlan, String> {
@@ -574,6 +688,7 @@ mod tests {
                         ids[0].clone(),
                         "第一章摘要。".into(),
                         &["第一条书籍要点。".into(), "第二条书籍要点。".into()],
+                        None,
                     )
                     .await
                     .unwrap();
@@ -619,6 +734,7 @@ mod tests {
                             points: vec!["第一条播客要点。".into(), "第二条播客要点。".into()],
                             summary: "播客摘要。".into(),
                         },
+                        None,
                     )
                     .await
                     .unwrap();
@@ -631,7 +747,7 @@ mod tests {
                     .iter()
                     .find(|p| p.source_kind == "book" && p.position == 0)
                     .unwrap();
-                assert_eq!(book_point.source, ids[0]);
+                assert_eq!(book_point.source.as_ref(), Some(&ids[0]));
                 assert_eq!(book_point.source_title, book.book.title);
                 assert_eq!(
                     book_point.source_subtitle.as_deref(),
@@ -701,7 +817,7 @@ mod tests {
                     .iter()
                     .find(|p| p.source_kind == "podcast" && p.position == 0)
                     .unwrap();
-                assert_eq!(podcast_point.source, RecordId::new("episode", episode_id.to_owned()));
+                assert_eq!(podcast_point.source, Some(RecordId::new("episode", episode_id.to_owned())));
                 assert_eq!(podcast_point.source_title, "测试节目");
                 assert_eq!(podcast_point.source_subtitle.as_deref(), Some("测试单集"));
                 assert_eq!(podcast_point.source_creator.as_deref(), Some("主播甲"));
@@ -726,20 +842,69 @@ mod tests {
                     .iter()
                     .find(|p| p.source_kind == "book" && p.position == 1)
                     .unwrap();
+                let other_podcast_point = points
+                    .iter()
+                    .find(|p| p.source_kind == "podcast" && p.position == 1)
+                    .unwrap();
+                assert!(
+                    library
+                        .list_similar_points(&book_point.point_id)
+                        .await
+                        .unwrap()
+                        .is_none()
+                );
+                for (point, mut embedding, status) in [
+                    (book_point, vec![1.0, 0.0], "useful"),
+                    (second_book_point, vec![1.0, 0.0], "skipped"),
+                    (podcast_point, vec![0.8, 0.6], "useful"),
+                    (other_podcast_point, vec![0.0, 1.0], "useful"),
+                ] {
+                    embedding.resize(EMBEDDING_DIMENSIONS, 0.0);
+                    library
+                        .db
+                        .query("UPDATE $record SET embedding = $embedding, status = $status RETURN NONE;")
+                        .bind(("record", RecordId::new("point", point.point_id.clone())))
+                        .bind(("embedding", embedding))
+                        .bind(("status", status))
+                        .await
+                        .unwrap()
+                        .check()
+                        .unwrap();
+                }
+                let matches = library
+                    .list_similar_points(&book_point.point_id)
+                    .await
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(matches.len(), 1);
+                assert_eq!(matches[0].point_id, podcast_point.point_id);
+                assert_eq!(matches[0].source_title, "测试节目");
+                assert_eq!(matches[0].source_subtitle.as_deref(), Some("测试单集"));
+                assert!((matches[0].similarity - 0.8).abs() < 1e-9);
+
+                library
+                    .update_point_status(&second_book_point.point_id, "useful")
+                    .await
+                    .unwrap();
+                let matches = library
+                    .list_similar_points(&book_point.point_id)
+                    .await
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(matches.len(), 2);
+                assert_eq!(matches[0].point_id, second_book_point.point_id);
+                assert_eq!(matches[1].point_id, podcast_point.point_id);
+
                 library
                     .delete_point(&second_book_point.point_id)
                     .await
                     .unwrap();
                 assert_eq!(library.list_points().await.unwrap().len(), 3);
 
-                library
-                    .update_point_content(&book_point.point_id, "编辑后的书籍要点。")
-                    .await
-                    .unwrap();
                 let refreshed_book = library.get(&book_id).await.unwrap();
                 assert_eq!(
                     refreshed_book.chapters[0].analysis.as_ref().unwrap().points,
-                    ["编辑后的书籍要点。"]
+                    ["第一条书籍要点。"]
                 );
                 library.delete_point(&podcast_point.point_id).await.unwrap();
                 let repeated_analysis = library
@@ -749,6 +914,7 @@ mod tests {
                             points: vec!["重复写入的要点。".into()],
                             summary: "重复写入的摘要。".into(),
                         },
+                        None,
                     )
                     .await;
                 assert!(repeated_analysis.is_err());
@@ -757,14 +923,41 @@ mod tests {
                 assert_eq!(analysis.summary, "播客摘要。");
                 assert_eq!(analysis.points, ["第二条播客要点。"]);
 
-                library.delete(&book_id).await.unwrap();
+                library.delete(&book_id, PointRetention::KeepUseful).await.unwrap();
                 let after_book_delete = library.list_points().await.unwrap();
-                assert_eq!(after_book_delete.len(), 1);
-                assert_eq!(after_book_delete[0].source_kind, "podcast");
+                assert_eq!(after_book_delete.len(), 2);
+                let retained_book = after_book_delete.iter()
+                    .find(|point| point.point_id == book_point.point_id).unwrap();
+                assert_eq!(retained_book.status, "useful");
+                assert_eq!(retained_book.source_kind, "book");
+                assert_eq!(retained_book.source_id, book_id);
+                assert_eq!(retained_book.source_title, book_point.source_title);
+                assert_eq!(retained_book.source_subtitle, book_point.source_subtitle);
+                assert_eq!(retained_book.chapter_number, book_point.chapter_number);
+                assert_eq!(retained_book.source_creator, book_point.source_creator);
+                assert!(retained_book.source_deleted);
+                assert!(matches!(
+                    library.get_point_source(&retained_book.point_id).await.unwrap(),
+                    PointSource::Deleted
+                ));
 
-                library.delete_episode(episode_id).await.unwrap();
+                library.delete_episode(episode_id, PointRetention::KeepUseful).await.unwrap();
                 assert!(library.list_podcasts().await.unwrap().is_empty());
-                assert!(library.list_points().await.unwrap().is_empty());
+                let retained = library.list_points().await.unwrap();
+                assert_eq!(retained.len(), 2);
+                let retained_podcast = retained.iter()
+                    .find(|point| point.point_id == other_podcast_point.point_id).unwrap();
+                assert_eq!(retained_podcast.status, "useful");
+                assert_eq!(retained_podcast.source_id, episode_id);
+                assert_eq!(retained_podcast.source_title, "测试节目");
+                assert_eq!(retained_podcast.source_subtitle.as_deref(), Some("测试单集"));
+                assert_eq!(retained_podcast.source_creator.as_deref(), Some("主播甲"));
+                assert!(retained_podcast.source_deleted);
+                assert!(library.list_similar_points(&retained_podcast.point_id).await.unwrap().is_some());
+                assert!(matches!(
+                    library.get_point_source(&retained_podcast.point_id).await.unwrap(),
+                    PointSource::Deleted
+                ));
                 library.shutdown().await.unwrap();
             }))
             .unwrap();

@@ -14,15 +14,16 @@
     PointItem,
     PointSource,
     PointStatus,
+    SimilarPoint,
     ThinkingLevel,
   } from "#lib/types.js";
 
   const STATUS_TABS: { value: PointStatus; label: string }[] = [
     { value: "inbox", label: "待回顾" },
     { value: "useful", label: "有用" },
-    { value: "settled", label: "已沉淀" },
     { value: "skipped", label: "跳过" },
   ];
+  const DELETED_SOURCE: PointSource = { kind: "deleted" };
 
   let {
     points,
@@ -54,15 +55,13 @@
   const counts = $derived.by(() => {
     let inbox = 0;
     let useful = 0;
-    let settled = 0;
     let skipped = 0;
     for (const item of points) {
       if (item.status === "inbox") inbox += 1;
       else if (item.status === "useful") useful += 1;
-      else if (item.status === "settled") settled += 1;
       else if (item.status === "skipped") skipped += 1;
     }
-    return { inbox, useful, settled, skipped };
+    return { inbox, useful, skipped };
   });
 
   const filteredPoints = $derived(points.filter((item) => item.status === activeTab));
@@ -77,6 +76,13 @@
   });
 
   const currentPoint = $derived(currentIndex >= 0 ? filteredPoints[currentIndex] : null);
+  const currentPointId = $derived(currentPoint?.point_id);
+  const usefulCount = $derived(counts.useful);
+  const similarPoints = $derived(
+    !showSource && currentPointId && usefulCount && isTauri()
+      ? invoke<SimilarPoint[] | null>("list_similar_points", { pointId: currentPointId })
+      : [],
+  );
   const isChattingCurrent = $derived(
     Boolean(currentPoint && sendingPointId === currentPoint.point_id),
   );
@@ -84,7 +90,11 @@
     Boolean(currentPoint && (currentPoint.messages.length > 0 || isChattingCurrent)),
   );
   const currentSource = $derived(
-    currentPoint ? (sourceCache[currentPoint.point_id] ?? null) : null,
+    currentPoint?.source_deleted
+      ? DELETED_SOURCE
+      : currentPoint
+        ? (sourceCache[currentPoint.point_id] ?? null)
+        : null,
   );
 
   function selectTab(status: PointStatus) {
@@ -106,7 +116,11 @@
   }
 
   async function loadSource(pointId: string) {
-    if (!isTauri() || sourceCache[pointId]) return;
+    if (
+      !isTauri() ||
+      sourceCache[pointId] ||
+      points.some((point) => point.point_id === pointId && point.source_deleted)
+    ) return;
     sourceLoading = true;
     try {
       const source = await invoke<PointSource>("get_point_source", { pointId });
@@ -149,26 +163,6 @@
       onError(error instanceof Error ? error.message : String(error));
     } finally {
       updatingStatus = false;
-    }
-  }
-
-  async function saveContent(content: string): Promise<boolean> {
-    const target = currentPoint;
-    if (!target) return false;
-    if (!isTauri()) {
-      onError("请在 Sapere 桌面应用中编辑认知要点。");
-      return false;
-    }
-    try {
-      const updated = await invoke<PointItem>("update_point_content", {
-        pointId: target.point_id,
-        content,
-      });
-      onPointUpdated(updated);
-      return true;
-    } catch (error) {
-      onError(error instanceof Error ? error.message : String(error));
-      return false;
     }
   }
 
@@ -320,13 +314,13 @@
   {#if currentPoint}
     <div
       class={[
-        "min-h-0 flex-1 overflow-hidden",
+        "grid min-h-0 flex-1 grid-cols-1 overflow-hidden lg:grid-rows-[minmax(0,1fr)]",
         showSource
-          ? "grid grid-cols-1 grid-rows-[minmax(0,1fr)] lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]"
-          : "flex flex-col",
+          ? "grid-rows-[minmax(0,1fr)] lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]"
+          : "grid-rows-[minmax(0,1fr)_auto] lg:grid-cols-[minmax(0,1fr)_18rem] xl:grid-cols-[minmax(0,1fr)_22rem]",
       ]}
     >
-      <div class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+      <div class={["flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden", showSource && "max-lg:hidden"]}>
         <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
         <div
           bind:this={scrollContainer}
@@ -348,7 +342,6 @@
               onSetStatus={(status) => void setStatus(status)}
               onDelete={() => void deleteCurrentPoint()}
               onToggleSource={() => void toggleSource()}
-              onSaveContent={saveContent}
             />
 
             {#if hasConversation}
@@ -385,7 +378,7 @@
                     {:else}
                       <div class="flex items-center gap-2 py-1 text-sm text-muted-foreground">
                         <Spinner class="size-4" />
-                        <span>正在结合原文思考…</span>
+                        <span>正在思考…</span>
                       </div>
                     {/if}
                   </div>
@@ -410,6 +403,51 @@
           loading={sourceLoading}
           onClose={() => (showSource = false)}
         />
+      {:else}
+        <aside
+          aria-labelledby="similar-points-title"
+          class="flex min-h-0 min-w-0 flex-col border-t bg-muted/20 lg:border-t-0 lg:border-l"
+        >
+          <h3 id="similar-points-title" class="shrink-0 border-b px-4 py-2.5 text-sm font-semibold lg:px-5 lg:py-3.5">
+            相似的有用要点
+          </h3>
+          <div class="min-h-0 overflow-y-auto overscroll-contain max-lg:max-h-[25dvh]">
+            {#await similarPoints}
+              <p class="flex items-center gap-2 px-4 py-3 text-sm text-muted-foreground">
+                <Spinner class="size-4" />
+                正在查找…
+              </p>
+            {:then matches}
+              {#if matches?.length}
+                <ul class="divide-y">
+                  {#each matches as match (match.point_id)}
+                    <li class="flex flex-col gap-2 px-4 py-3 lg:px-5">
+                      <p class="text-sm/6 wrap-anywhere whitespace-pre-line">{match.content}</p>
+                      <div class="flex items-start justify-between gap-2 text-xs text-muted-foreground">
+                        <span class="min-w-0 wrap-anywhere">
+                          {match.source_title}{match.source_subtitle ? ` · ${match.source_subtitle}` : ""}
+                        </span>
+                        <span class="shrink-0 tabular-nums" title="余弦相似度">
+                          {match.similarity.toFixed(2)}
+                        </span>
+                      </div>
+                    </li>
+                  {/each}
+                </ul>
+              {:else}
+                <p class="px-4 py-3 text-sm text-muted-foreground">
+                  {usefulCount === 0
+                    ? "还没有标记为有用的要点。"
+                    : matches === null
+                      ? "这条要点还没有语义向量。"
+                      : "没有找到相似的有用要点。"}
+                </p>
+              {/if}
+            {:catch}
+              <p class="px-4 py-3 text-sm text-muted-foreground">暂时无法读取相似要点。</p>
+            {/await}
+          </div>
+        </aside>
       {/if}
     </div>
   {:else}
@@ -423,8 +461,6 @@
             {points.length ? "待回顾已清空" : "还没有认知要点"}
           {:else if activeTab === "useful"}
             还没有标记为有用的要点
-          {:else if activeTab === "settled"}
-            还没有已沉淀的要点
           {:else}
             没有跳过的要点
           {/if}
@@ -436,8 +472,6 @@
               : "在书籍中提炼章节，或在播客中提取要点后，卡片会自动出现在这里。"}
           {:else if activeTab === "useful"}
             把有启发、值得继续消化或讨论的要点标记为「有用」，会集中放在这里。
-          {:else if activeTab === "settled"}
-            真正理解并点击「沉淀」的要点会收入这里，作为你的核心认知库。
           {:else}
             已知或暂时用不上的要点会归档在这里。
           {/if}

@@ -4,7 +4,7 @@ Sapere 是一个本地优先的个人知识库，支持 EPUB 章节切分、Mark
 
 ## 启动开发版
 
-安装 [just](https://just.systems/) 和 [SurrealDB CLI](https://surrealdb.com/docs/reference/cli/guides/install)（数据库组件 4.0.2），然后在项目根目录运行：
+安装 [just](https://just.systems/) 和 [SurrealDB CLI](https://surrealdb.com/docs/reference/cli/guides/install)（数据库组件 4.1.0），然后在项目根目录运行：
 
 ```sh
 pnpm install

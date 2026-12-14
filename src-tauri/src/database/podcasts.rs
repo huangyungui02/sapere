@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use serde::Serialize;
-use surrealdb::types::{Datetime, RecordId, SurrealValue, Value};
+use surrealdb::types::{Datetime, RecordId, SurrealValue};
 
 use crate::podcast::{
     EpisodeContext, ExtractProgress, TranscriptSegment,
@@ -9,7 +9,9 @@ use crate::podcast::{
     format_transcript, transcribe, xiaoyuzhou,
 };
 
-use super::{Library, database_error};
+use super::{
+    Library, PointRetention, database_error, points::DETACH_POINT_SOURCES, write_point_transaction,
+};
 
 #[derive(Clone, Serialize, SurrealValue)]
 #[surreal(crate = "surrealdb::types")]
@@ -275,8 +277,9 @@ impl Library {
 
         report(ExtractProgress::Analyzing);
         let transcript = format_transcript(&segments);
-        let analysis = analysis::analyze(api_key, &context, &transcript).await?;
-        self.save_podcast_analysis(episode_id, analysis).await
+        let analysis = analysis::analyze(api_key.clone(), &context, &transcript).await?;
+        self.save_podcast_analysis(episode_id, analysis, Some(api_key))
+            .await
     }
 
     pub(super) async fn save_podcast_transcript(
@@ -303,11 +306,13 @@ impl Library {
         &self,
         episode_id: &str,
         analysis: PodcastAnalysis,
+        api_key: Option<String>,
     ) -> Result<PodcastEpisode, String> {
         self.save_source_analysis(
             RecordId::new("episode", episode_id.to_owned()),
             analysis.summary,
             &analysis.points,
+            api_key,
         )
         .await?;
         self.find_episode(episode_id)
@@ -315,7 +320,11 @@ impl Library {
             .ok_or_else(|| "这期播客已从书库删除。".into())
     }
 
-    pub async fn delete_episode(&self, episode_id: &str) -> Result<(), String> {
+    pub async fn delete_episode(
+        &self,
+        episode_id: &str,
+        point_retention: PointRetention,
+    ) -> Result<(), String> {
         if !xiaoyuzhou::is_episode_id(episode_id) {
             return Err("无效的小宇宙单集 ID。".into());
         }
@@ -330,45 +339,52 @@ impl Library {
             .and_then(|mut response| response.take(0))
             .map_err(database_error)?;
         let podcast = podcast.ok_or("书库中没有这期播客。")?;
-        self.db
-            .query(
-                "BEGIN;
-                 DELETE point WHERE source = $episode RETURN NONE;
+        let delete_points = point_retention.delete_statement();
+        write_point_transaction(|| {
+            self.db
+                .query(format!(
+                    "BEGIN;
+                 LET $sources = [$episode];
+                 {delete_points}
+                 {DETACH_POINT_SOURCES}
                  DELETE $episode RETURN NONE;
                  LET $remaining = SELECT VALUE id FROM episode WHERE podcast = $podcast LIMIT 1;
-                 IF array::len($remaining) = 0 {
+                 IF array::len($remaining) = 0 {{
                     DELETE $podcast RETURN NONE;
-                 };
-                 COMMIT;",
-            )
-            .bind(("episode", episode))
-            .bind(("podcast", podcast))
-            .await
-            .and_then(|response| response.check())
-            .map_err(database_error)?;
-        Ok(())
+                 }};
+                 COMMIT;"
+                ))
+                .bind(("episode", episode.clone()))
+                .bind(("podcast", podcast.clone()))
+        })
+        .await
     }
 
-    pub async fn delete_podcast(&self, podcast_id: &str) -> Result<(), String> {
+    pub async fn delete_podcast(
+        &self,
+        podcast_id: &str,
+        point_retention: PointRetention,
+    ) -> Result<(), String> {
         if !xiaoyuzhou::is_episode_id(podcast_id) {
             return Err("无效的小宇宙节目 ID。".into());
         }
         let _import = self.podcast_import.lock().await;
         let _access = self.access.lock().await;
-        self.db
-            .query(
-                "BEGIN;
-                 LET $episodes = SELECT VALUE id FROM episode WHERE podcast = $podcast;
-                 DELETE point WHERE source IN $episodes RETURN NONE;
+        let delete_points = point_retention.delete_statement();
+        write_point_transaction(|| {
+            self.db
+                .query(format!(
+                    "BEGIN;
+                 LET $sources = SELECT VALUE id FROM episode WHERE podcast = $podcast;
+                 {delete_points}
+                 {DETACH_POINT_SOURCES}
                  DELETE episode WHERE podcast = $podcast RETURN NONE;
                  DELETE $podcast RETURN NONE;
-                 COMMIT;",
-            )
-            .bind(("podcast", RecordId::new("podcast", podcast_id.to_owned())))
-            .await
-            .and_then(|response| response.check())
-            .map_err(database_error)?;
-        Ok(())
+                 COMMIT;"
+                ))
+                .bind(("podcast", RecordId::new("podcast", podcast_id.to_owned())))
+        })
+        .await
     }
 }
 
@@ -439,12 +455,12 @@ mod tests {
                 assert!(initial.analysis.is_none());
 
                 let expected_analysis = PodcastAnalysis {
-                    points: vec!["要点一".into(), "要点二".into()],
+                    points: vec!["要点一".into(), "要点二".into(), "要点三".into()],
                     summary: "播客核心摘要。".into(),
                 };
                 assert!(
                     library
-                        .save_podcast_analysis(episode_id, expected_analysis.clone())
+                        .save_podcast_analysis(episode_id, expected_analysis.clone(), None)
                         .await
                         .is_err()
                 );
@@ -465,7 +481,7 @@ mod tests {
                 assert!(after_transcript.analysis.is_none());
 
                 let after_analysis = library
-                    .save_podcast_analysis(episode_id, expected_analysis.clone())
+                    .save_podcast_analysis(episode_id, expected_analysis.clone(), None)
                     .await
                     .unwrap();
                 assert_eq!(after_analysis.analysis, Some(expected_analysis.clone()));
@@ -474,9 +490,18 @@ mod tests {
                 assert_eq!(reopened.transcript.as_deref(), Some(segments.as_slice()));
                 assert_eq!(reopened.analysis, Some(expected_analysis.clone()));
 
-                library.delete_episode(episode_id).await.unwrap();
+                library
+                    .delete_episode(episode_id, PointRetention::KeepAll)
+                    .await
+                    .unwrap();
                 assert!(library.open_episode(episode_id).await.is_err());
-                assert!(library.list_points().await.unwrap().is_empty());
+                let retained = library.list_points().await.unwrap();
+                assert_eq!(retained.len(), 3);
+                assert!(
+                    retained
+                        .iter()
+                        .all(|point| point.status == "inbox" && point.source_deleted)
+                );
 
                 let remaining = library.open_podcast(podcast_id).await.unwrap();
                 assert_eq!(remaining.episodes.len(), 1);
@@ -489,7 +514,7 @@ mod tests {
                     summary: "只有摘要。".into(),
                 };
                 let analyzed = library
-                    .save_podcast_analysis(latest_id, empty_analysis.clone())
+                    .save_podcast_analysis(latest_id, empty_analysis.clone(), None)
                     .await
                     .unwrap();
                 assert_eq!(analyzed.analysis, Some(empty_analysis));
@@ -503,14 +528,45 @@ mod tests {
                     .await
                     .unwrap();
                 library
-                    .save_podcast_analysis(episode_id, expected_analysis)
+                    .save_podcast_analysis(episode_id, expected_analysis, None)
                     .await
                     .unwrap();
 
-                library.delete_podcast(podcast_id).await.unwrap();
+                let new_points: Vec<_> = library
+                    .list_points()
+                    .await
+                    .unwrap()
+                    .into_iter()
+                    .filter(|point| !point.source_deleted)
+                    .collect();
+                assert_eq!(new_points.len(), 3);
+                let useful = library
+                    .update_point_status(&new_points[0].point_id, "useful")
+                    .await
+                    .unwrap();
+                library
+                    .update_point_status(&new_points[1].point_id, "skipped")
+                    .await
+                    .unwrap();
+                library
+                    .delete_podcast(podcast_id, PointRetention::KeepUseful)
+                    .await
+                    .unwrap();
                 assert!(library.open_episode(latest_id).await.is_err());
                 assert!(library.open_episode(episode_id).await.is_err());
-                assert!(library.list_points().await.unwrap().is_empty());
+                let after_deletion = library.list_points().await.unwrap();
+                assert_eq!(after_deletion.len(), 4);
+                assert!(after_deletion.iter().all(|point| point.source_deleted));
+                assert!(
+                    after_deletion
+                        .iter()
+                        .any(|point| point.point_id == useful.point_id && point.status == "useful")
+                );
+                assert!(
+                    retained
+                        .iter()
+                        .all(|original| after_deletion.contains(original))
+                );
                 assert!(library.list_podcasts().await.unwrap().is_empty());
                 library.shutdown().await.unwrap();
             }))

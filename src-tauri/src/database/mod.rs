@@ -6,20 +6,25 @@ mod settings;
 use std::{
     collections::HashMap,
     fs,
+    future::IntoFuture,
     path::{Path, PathBuf},
     sync::{Arc, Weak},
+    time::Duration,
 };
 
 use surrealdb::{
-    Surreal,
+    IndexedResults, Surreal,
     engine::any::{self, Any},
     opt::auth::Root,
+    types::QueryError,
 };
 use tauri::async_runtime::Mutex;
 
+use crate::providers::gemini::EMBEDDING_DIMENSIONS;
+
 pub use books::{BookListItem, BookPreview};
 pub(crate) use podcasts::{PodcastEpisode, PodcastMetadata};
-pub(crate) use points::{Point, PointChatDelta, PointSource};
+pub(crate) use points::{Point, PointChatDelta, PointRetention, PointSource, SimilarPoint};
 pub(crate) use settings::SettingsView;
 
 pub struct Library {
@@ -58,7 +63,7 @@ impl Library {
             .use_db(database)
             .await
             .map_err(database_error)?;
-        db.query(
+        db.query(format!(
             "DEFINE TABLE IF NOT EXISTS book;
              DEFINE TABLE IF NOT EXISTS chapter;
              DEFINE TABLE IF NOT EXISTS podcast;
@@ -67,12 +72,14 @@ impl Library {
              DEFINE TABLE IF NOT EXISTS setting;
              DEFINE FIELD IF NOT EXISTS book ON chapter TYPE record<book>;
              DEFINE FIELD IF NOT EXISTS podcast ON episode TYPE record<podcast>;
-             DEFINE FIELD IF NOT EXISTS source ON point TYPE record<chapter | episode>;
+             DEFINE FIELD OVERWRITE source ON point TYPE option<record<chapter | episode>>;
              DEFINE INDEX IF NOT EXISTS chapter_book_number ON chapter FIELDS book, number UNIQUE;
              DEFINE INDEX IF NOT EXISTS episode_podcast ON episode FIELDS podcast;
              DEFINE INDEX IF NOT EXISTS point_source_position ON point FIELDS source, position UNIQUE;
-             DEFINE INDEX IF NOT EXISTS point_status ON point FIELDS status;",
-        )
+             DEFINE INDEX IF NOT EXISTS point_status ON point FIELDS status;
+             DEFINE INDEX IF NOT EXISTS point_embedding_hnsw ON point FIELDS embedding
+                 HNSW DIMENSION {EMBEDDING_DIMENSIONS} DIST COSINE TYPE F32;"
+        ))
         .await
         .and_then(|response| response.check())
         .map_err(database_error)?;
@@ -117,6 +124,32 @@ impl Library {
             *entry = Arc::downgrade(&lock);
             lock
         })
+    }
+}
+
+async fn write_point_transaction<F>(query: impl Fn() -> F) -> Result<(), String>
+where
+    F: IntoFuture<Output = Result<IndexedResults, surrealdb::Error>>,
+{
+    let mut retry_delays = [10, 30, 90].into_iter();
+    loop {
+        let mut response = query().await.map_err(database_error)?;
+        let errors = response.take_errors();
+        let error = errors
+            .iter()
+            .filter(|(_, error)| error.query_details() != Some(&QueryError::NotExecuted))
+            .min_by_key(|(index, _)| *index)
+            .or_else(|| errors.iter().min_by_key(|(index, _)| *index));
+        let Some((_, error)) = error else {
+            return Ok(());
+        };
+        if error.query_details() == Some(&QueryError::TransactionConflict)
+            && let Some(delay) = retry_delays.next()
+        {
+            tokio::time::sleep(Duration::from_millis(delay)).await;
+        } else {
+            return Err(database_error(error.clone()));
+        }
     }
 }
 

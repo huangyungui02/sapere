@@ -10,6 +10,18 @@ use serde_json::{Value, json};
 pub(crate) use models::{GeminiModelInfo, ThinkingLevel, thinking_levels_for_model};
 
 const BASE_URL: &str = "https://generativelanguage.googleapis.com";
+const EMBEDDING_MODEL: &str = "models/gemini-embedding-2";
+pub(crate) const EMBEDDING_DIMENSIONS: usize = 768;
+
+#[derive(Deserialize)]
+struct EmbeddingResponse {
+    embeddings: Vec<ContentEmbedding>,
+}
+
+#[derive(Deserialize)]
+struct ContentEmbedding {
+    values: Vec<f64>,
+}
 
 #[derive(Deserialize)]
 struct UploadedFileResponse {
@@ -53,6 +65,57 @@ impl GeminiClient {
             .build()
             .map_err(|error| format!("无法初始化 Gemini 客户端：{error}"))?;
         Ok(Self { http, api_key })
+    }
+
+    pub(crate) async fn embed_points(&self, points: &[String]) -> Result<Vec<Vec<f64>>, String> {
+        if points.is_empty() {
+            return Ok(Vec::new());
+        }
+        let requests: Vec<_> = points
+            .iter()
+            .map(|point| {
+                json!({
+                    "model": EMBEDDING_MODEL,
+                    "content": { "parts": [{ "text": format!("task: sentence similarity | query: {point}") }] },
+                    "outputDimensionality": EMBEDDING_DIMENSIONS,
+                })
+            })
+            .collect();
+        let response = self
+            .http
+            .post(format!(
+                "{BASE_URL}/v1beta/{EMBEDDING_MODEL}:batchEmbedContents"
+            ))
+            .header("x-goog-api-key", &self.api_key)
+            .header("Content-Type", "application/json")
+            .timeout(Duration::from_secs(15))
+            .body(json!({ "requests": requests }).to_string())
+            .send()
+            .await
+            .map_err(|_| "无法连接到 Gemini 或向量请求超时。".to_owned())?;
+        if !response.status().is_success() {
+            return Err(http_error(response.status(), "向量请求"));
+        }
+        let body = response
+            .text()
+            .await
+            .map_err(|_| "读取 Gemini 向量响应失败。".to_owned())?;
+        let result: EmbeddingResponse =
+            serde_json::from_str(&body).map_err(|_| "Gemini 返回了无效的向量响应。".to_owned())?;
+        if result.embeddings.len() != points.len()
+            || result.embeddings.iter().any(|embedding| {
+                embedding.values.len() != EMBEDDING_DIMENSIONS
+                    || embedding.values.iter().any(|value| !value.is_finite())
+                    || embedding.values.iter().all(|value| *value == 0.0)
+            })
+        {
+            return Err("Gemini 返回的向量与认知要点不匹配。".into());
+        }
+        Ok(result
+            .embeddings
+            .into_iter()
+            .map(|embedding| embedding.values)
+            .collect())
     }
 
     pub(crate) async fn generate_json<T: DeserializeOwned + JsonSchema>(

@@ -22,6 +22,7 @@
     PodcastItem,
     PodcastMetadata,
     PointItem,
+    PointRetention,
     SettingsView,
   } from "#lib/types.js";
 
@@ -182,10 +183,12 @@
   }
 
   function syncReaderPoints(source: PointItem) {
+    if (source.source_deleted) return;
     const sourcePoints = () =>
       points
         .filter(
           (point) =>
+            !point.source_deleted &&
             point.source_kind === source.source_kind &&
             point.source_id === source.source_id &&
             point.chapter_number === source.chapter_number,
@@ -268,25 +271,25 @@
     });
   }
 
-  async function confirmDeleteTarget(target: DeleteTarget) {
+  async function confirmDeleteTarget(target: DeleteTarget, pointRetention: PointRetention) {
     if (pending !== null) return;
     deleteTarget = null;
     if (target.kind === "book") {
       await run("正在删除书籍…", async () => {
-        await invoke("delete_book", { bookId: target.id });
+        await invoke("delete_book", { bookId: target.id, pointRetention });
         if (preview?.book_id === target.id) preview = null;
         await Promise.all([refreshBooks(), refreshPoints()]);
       });
     } else if (target.kind === "podcast") {
       await run("正在删除播客节目…", async () => {
-        await invoke("delete_podcast", { podcastId: target.id });
+        await invoke("delete_podcast", { podcastId: target.id, pointRetention });
         if (podcast?.show.podcast_id === target.id) goHome();
         await Promise.all([refreshPodcasts(), refreshPoints()]);
       });
     } else {
       await run("正在删除单集…", async () => {
         const current = podcast;
-        await invoke("delete_episode", { episodeId: target.id });
+        await invoke("delete_episode", { episodeId: target.id, pointRetention });
         if (current?.episode_id === target.id) {
           const next = current.episodes.find((episode) => episode.episode_id !== target.id);
           goHome();
@@ -496,7 +499,7 @@
 <DeleteConfirmDialog
   bind:target={deleteTarget}
   busy={!!pending}
-  onConfirm={(target) => void confirmDeleteTarget(target)}
+  onConfirm={(target, pointRetention) => void confirmDeleteTarget(target, pointRetention)}
 />
 
 <StatusToast {pending} {notice} onDismissNotice={() => (notice = "")} />

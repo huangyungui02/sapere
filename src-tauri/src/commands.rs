@@ -8,7 +8,7 @@ use tauri::{
 use crate::{
     database::{
         BookListItem, BookPreview, Library, PodcastEpisode, PodcastMetadata, Point, PointChatDelta,
-        PointSource, SettingsView,
+        PointRetention, PointSource, SettingsView, SimilarPoint,
     },
     epub::{analysis, chapters},
     podcast::ExtractProgress,
@@ -74,8 +74,12 @@ pub(crate) async fn summarize_book(
 }
 
 #[tauri::command]
-pub(crate) async fn delete_book(book_id: String, library: State<'_, Library>) -> Result<(), String> {
-    library.delete(&book_id).await
+pub(crate) async fn delete_book(
+    book_id: String,
+    point_retention: PointRetention,
+    library: State<'_, Library>,
+) -> Result<(), String> {
+    library.delete(&book_id, point_retention).await
 }
 
 #[tauri::command]
@@ -124,22 +128,32 @@ pub(crate) async fn extract_podcast(
 #[tauri::command]
 pub(crate) async fn delete_podcast(
     podcast_id: String,
+    point_retention: PointRetention,
     library: State<'_, Library>,
 ) -> Result<(), String> {
-    library.delete_podcast(&podcast_id).await
+    library.delete_podcast(&podcast_id, point_retention).await
 }
 
 #[tauri::command]
 pub(crate) async fn delete_episode(
     episode_id: String,
+    point_retention: PointRetention,
     library: State<'_, Library>,
 ) -> Result<(), String> {
-    library.delete_episode(&episode_id).await
+    library.delete_episode(&episode_id, point_retention).await
 }
 
 #[tauri::command]
 pub(crate) async fn list_points(library: State<'_, Library>) -> Result<Vec<Point>, String> {
     library.list_points().await
+}
+
+#[tauri::command]
+pub(crate) async fn list_similar_points(
+    point_id: String,
+    library: State<'_, Library>,
+) -> Result<Option<Vec<SimilarPoint>>, String> {
+    library.list_similar_points(&point_id).await
 }
 
 #[tauri::command]
@@ -149,15 +163,6 @@ pub(crate) async fn update_point_status(
     library: State<'_, Library>,
 ) -> Result<Point, String> {
     library.update_point_status(&point_id, &status).await
-}
-
-#[tauri::command]
-pub(crate) async fn update_point_content(
-    point_id: String,
-    content: String,
-    library: State<'_, Library>,
-) -> Result<Point, String> {
-    library.update_point_content(&point_id, &content).await
 }
 
 #[tauri::command]

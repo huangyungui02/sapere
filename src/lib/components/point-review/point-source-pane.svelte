@@ -87,6 +87,8 @@
       {:else}
         <p class="p-6 text-sm text-muted-foreground">这期播客没有可用的转录文本。</p>
       {/if}
+    {:else if source?.kind === "deleted"}
+      <p class="p-6 text-sm text-muted-foreground">原文已被删除。</p>
     {:else}
       <p class="p-6 text-sm text-muted-foreground">未能加载原文。</p>
     {/if}

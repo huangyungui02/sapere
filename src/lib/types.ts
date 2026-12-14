@@ -71,7 +71,8 @@ export type SettingsView = {
   has_env_gemini_api_key: boolean;
 };
 
-export type PointStatus = "inbox" | "useful" | "settled" | "skipped";
+export type PointStatus = "inbox" | "useful" | "skipped";
+export type PointRetention = "keep_all" | "keep_useful" | "delete_all";
 
 export type PointMessage = {
   role: "user" | "assistant";
@@ -83,6 +84,7 @@ export type PointItem = {
   point_id: string;
   source_kind: "book" | "podcast";
   source_id: string;
+  source_deleted: boolean;
   chapter_number: number | null;
   source_title: string;
   source_subtitle: string | null;
@@ -95,7 +97,16 @@ export type PointItem = {
   messages: PointMessage[];
 };
 
+export type SimilarPoint = {
+  point_id: string;
+  content: string;
+  source_title: string;
+  source_subtitle: string | null;
+  similarity: number;
+};
+
 export type PointSource =
+  | { kind: "deleted" }
   | {
       kind: "book_chapter";
       book_id: string;
