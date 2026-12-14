@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { ArrowLeft, Layers, List, Settings, Sparkles } from "@lucide/svelte";
+  import { ArrowLeft, Layers, List, Settings, Sparkles, Trash2 } from "@lucide/svelte";
   import { Button } from "#lib/components/ui/button/index.js";
-  import type { BookPreview, PodcastItem, SettingsView } from "#lib/types.js";
+  import * as ContextMenu from "#lib/components/ui/context-menu/index.js";
+  import type { BookPreview, EpisodeListItem, PodcastItem, SettingsView } from "#lib/types.js";
 
   let {
     book,
@@ -15,6 +16,7 @@
     onSelectReview,
     onSelectChapter,
     onSelectEpisode,
+    onDeleteEpisode,
     onOpenSettings,
   }: {
     book: BookPreview | null;
@@ -28,6 +30,7 @@
     onSelectReview: () => void;
     onSelectChapter: (index: number | null) => void;
     onSelectEpisode: (episodeId: string) => void;
+    onDeleteEpisode: (episode: EpisodeListItem) => void;
     onOpenSettings: () => void;
   } = $props();
 
@@ -128,16 +131,30 @@
         {#each podcast.episodes as item (item.episode_id)}
           {@const selected = !reviewActive && item.episode_id === podcast.episode_id}
           <li>
-            <Button
-              variant={selected ? "secondary" : "ghost"}
-              class="h-auto w-full justify-start py-2 text-left whitespace-normal"
-              aria-current={selected ? "true" : undefined}
-              disabled={busy}
-              title={item.title}
-              onclick={() => onSelectEpisode(item.episode_id)}
-            >
-              <span class="line-clamp-2 wrap-anywhere">{item.title}</span>
-            </Button>
+            <ContextMenu.Root>
+              <ContextMenu.Trigger class="block w-full">
+                <Button
+                  variant={selected ? "secondary" : "ghost"}
+                  class="h-auto w-full justify-start py-2 text-left whitespace-normal"
+                  aria-current={selected ? "true" : undefined}
+                  disabled={busy}
+                  title={item.title}
+                  onclick={() => onSelectEpisode(item.episode_id)}
+                >
+                  <span class="line-clamp-2 wrap-anywhere">{item.title}</span>
+                </Button>
+              </ContextMenu.Trigger>
+              <ContextMenu.Content>
+                <ContextMenu.Item
+                  variant="destructive"
+                  disabled={busy}
+                  onSelect={() => onDeleteEpisode(item)}
+                >
+                  <Trash2 aria-hidden="true" />
+                  删除单集
+                </ContextMenu.Item>
+              </ContextMenu.Content>
+            </ContextMenu.Root>
           </li>
         {/each}
       </ul>

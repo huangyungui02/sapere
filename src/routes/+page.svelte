@@ -293,6 +293,11 @@
           if (next) {
             showPodcast(await invoke<PodcastItem>("open_episode", { episodeId: next.episode_id }));
           }
+        } else if (current) {
+          podcast = {
+            ...current,
+            episodes: current.episodes.filter((episode) => episode.episode_id !== target.id),
+          };
         }
         await Promise.all([refreshPodcasts(), refreshPoints()]);
       });
@@ -422,6 +427,8 @@
         onSelectReview={openReview}
         onSelectChapter={selectChapter}
         onSelectEpisode={(episodeId) => void loadPodcast({ episodeId })}
+        onDeleteEpisode={(episode) =>
+          (deleteTarget = { kind: "episode", id: episode.episode_id, title: episode.title })}
         onOpenSettings={() => (settingsDialogOpen = true)}
       />
 
@@ -464,8 +471,6 @@
               episode={podcast}
               loading={!!pending}
               onExtract={() => podcast && void extractPodcast(podcast)}
-              onDelete={(episode) =>
-                (deleteTarget = { kind: "episode", id: episode.episode_id, title: episode.title })}
             />
           {/key}
         {/if}

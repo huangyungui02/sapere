@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Check, Copy, FileText, Sparkles, Trash2 } from "@lucide/svelte";
+  import { Check, Copy, FileText, Sparkles } from "@lucide/svelte";
   import { Button } from "#lib/components/ui/button/index.js";
   import type { PodcastItem } from "#lib/types.js";
 
@@ -7,12 +7,10 @@
     episode,
     loading,
     onExtract,
-    onDelete,
   }: {
     episode: PodcastItem;
     loading: boolean;
     onExtract: () => void;
-    onDelete: (episode: PodcastItem) => void;
   } = $props();
   let playbackFailed = $state(false);
   let copied = $state(false);
@@ -92,24 +90,12 @@
               {episode.show.title}{author && author !== episode.show.title ? ` · ${author}` : ""}
             </p>
           </div>
-          <div class="flex items-center gap-1">
-            {#if !episode.analysis}
-              <Button variant="outline" size="sm" disabled={loading} onclick={onExtract}>
-                <Sparkles data-icon="inline-start" aria-hidden="true" />
-                提取要点
-              </Button>
-            {/if}
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label="删除单集"
-              title="删除单集"
-              disabled={loading}
-              onclick={() => onDelete(episode)}
-            >
-              <Trash2 aria-hidden="true" />
+          {#if !episode.analysis}
+            <Button variant="outline" size="sm" disabled={loading} onclick={onExtract}>
+              <Sparkles data-icon="inline-start" aria-hidden="true" />
+              提取要点
             </Button>
-          </div>
+          {/if}
         </div>
       </header>
 
