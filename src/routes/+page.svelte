@@ -102,14 +102,18 @@
     void refreshGeminiModels();
   }
 
-  async function loadPodcast(source: { url: string } | { episodeId: string }) {
+  async function loadPodcast(source: { url: string } | { podcastId: string } | { episodeId: string }) {
     if (!isTauri()) {
       notice = "请在 Sapere 桌面应用中添加播客。";
       return;
     }
     const importing = "url" in source;
     await run(importing ? "正在读取小宇宙单集…" : "正在打开播客…", async () => {
-      const command = importing ? "import_podcast" : "open_podcast";
+      const command = importing
+        ? "import_podcast"
+        : "podcastId" in source
+          ? "open_podcast"
+          : "open_episode";
       showPodcast(await invoke<PodcastItem>(command, source));
       if (importing) await refreshPodcasts();
     });
@@ -138,15 +142,12 @@
           progress,
         });
         showPodcast(updated);
-        await Promise.all([refreshPodcasts(), refreshPoints()]);
+        await refreshPoints();
       } catch (error) {
-        const refreshed = await invoke<PodcastItem>("open_podcast", {
+        const refreshed = await invoke<PodcastItem>("open_episode", {
           episodeId: episode.episode_id,
         }).catch(() => null);
-        if (refreshed) {
-          showPodcast(refreshed);
-          await refreshPodcasts().catch(() => {});
-        }
+        if (refreshed) showPodcast(refreshed);
         throw error;
       }
     });
@@ -276,10 +277,23 @@
         if (preview?.book_id === target.id) preview = null;
         await Promise.all([refreshBooks(), refreshPoints()]);
       });
+    } else if (target.kind === "podcast") {
+      await run("正在删除播客节目…", async () => {
+        await invoke("delete_podcast", { podcastId: target.id });
+        if (podcast?.show.podcast_id === target.id) goHome();
+        await Promise.all([refreshPodcasts(), refreshPoints()]);
+      });
     } else {
-      await run("正在删除播客…", async () => {
-        await invoke("delete_podcast", { episodeId: target.id });
-        if (podcast?.episode_id === target.id) podcast = null;
+      await run("正在删除单集…", async () => {
+        const current = podcast;
+        await invoke("delete_episode", { episodeId: target.id });
+        if (current?.episode_id === target.id) {
+          const next = current.episodes.find((episode) => episode.episode_id !== target.id);
+          goHome();
+          if (next) {
+            showPodcast(await invoke<PodcastItem>("open_episode", { episodeId: next.episode_id }));
+          }
+        }
         await Promise.all([refreshPodcasts(), refreshPoints()]);
       });
     }
@@ -389,15 +403,16 @@
       onOpenSettings={() => (settingsDialogOpen = true)}
       onSelectReview={openReview}
       onSelectBook={(bookId) => void openBook(bookId)}
-      onSelectPodcast={(episodeId) => void loadPodcast({ episodeId })}
+      onSelectPodcast={(podcastId) => void loadPodcast({ podcastId })}
       onDeleteBook={(book) => (deleteTarget = { kind: "book", id: book.book_id, title: book.title })}
-      onDeletePodcast={(episode) =>
-        (deleteTarget = { kind: "podcast", id: episode.episode_id, title: episode.title })}
+      onDeletePodcast={(show) =>
+        (deleteTarget = { kind: "podcast", id: show.podcast_id, title: show.title })}
     />
   {:else}
     <div class="grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] md:grid-cols-[15rem_minmax(0,1fr)] xl:grid-cols-[16rem_minmax(0,1fr)]">
       <ReaderSidebar
         book={preview}
+        {podcast}
         {selectedChapter}
         reviewActive={reviewMode}
         {inboxPointCount}
@@ -406,18 +421,21 @@
         onGoHome={goHome}
         onSelectReview={openReview}
         onSelectChapter={selectChapter}
+        onSelectEpisode={(episodeId) => void loadPodcast({ episodeId })}
         onOpenSettings={() => (settingsDialogOpen = true)}
       />
 
       <div class="flex min-h-0 min-w-0 flex-col overflow-hidden">
         <MobileReaderBar
           book={preview}
+          {podcast}
           {selectedChapter}
           {reviewMode}
           {inboxPointCount}
           busy={!!pending}
           onGoHome={goHome}
           onSelectChapter={selectChapter}
+          onSelectEpisode={(episodeId) => void loadPodcast({ episodeId })}
           onSelectReview={openReview}
           onOpenSettings={() => (settingsDialogOpen = true)}
         />
@@ -446,6 +464,8 @@
               episode={podcast}
               loading={!!pending}
               onExtract={() => podcast && void extractPodcast(podcast)}
+              onDelete={(episode) =>
+                (deleteTarget = { kind: "episode", id: episode.episode_id, title: episode.title })}
             />
           {/key}
         {/if}

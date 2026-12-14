@@ -1,26 +1,30 @@
 <script lang="ts">
   import { ArrowLeft, Layers, Settings } from "@lucide/svelte";
   import { Button } from "#lib/components/ui/button/index.js";
-  import type { BookPreview } from "#lib/types.js";
+  import type { BookPreview, PodcastItem } from "#lib/types.js";
 
   let {
     book,
+    podcast,
     selectedChapter,
     reviewMode,
     inboxPointCount,
     busy,
     onGoHome,
     onSelectChapter,
+    onSelectEpisode,
     onSelectReview,
     onOpenSettings,
   }: {
     book: BookPreview | null;
+    podcast: PodcastItem | null;
     selectedChapter: number | null;
     reviewMode: boolean;
     inboxPointCount: number;
     busy: boolean;
     onGoHome: () => void;
     onSelectChapter: (index: number | null) => void;
+    onSelectEpisode: (episodeId: string) => void;
     onSelectReview: () => void;
     onOpenSettings: () => void;
   } = $props();
@@ -49,6 +53,21 @@
         <option value="">全书概览</option>
         {#each book.chapters as item, index (item.number)}
           <option value={index}>{item.title}</option>
+        {/each}
+      </select>
+    {:else if podcast}
+      <select
+        aria-label="选择单集"
+        class="h-8 min-w-0 flex-1 truncate rounded-md border border-input bg-background px-2 text-sm focus-visible:outline-2 focus-visible:outline-ring"
+        value={reviewMode ? "" : podcast.episode_id}
+        disabled={busy}
+        onchange={(event) => onSelectEpisode(event.currentTarget.value)}
+      >
+        {#if reviewMode}
+          <option value="" disabled>选择单集</option>
+        {/if}
+        {#each podcast.episodes as item (item.episode_id)}
+          <option value={item.episode_id}>{item.title}</option>
         {/each}
       </select>
     {/if}

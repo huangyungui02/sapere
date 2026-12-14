@@ -1,10 +1,11 @@
 <script lang="ts">
   import { ArrowLeft, Layers, List, Settings, Sparkles } from "@lucide/svelte";
   import { Button } from "#lib/components/ui/button/index.js";
-  import type { BookPreview, SettingsView } from "#lib/types.js";
+  import type { BookPreview, PodcastItem, SettingsView } from "#lib/types.js";
 
   let {
     book,
+    podcast,
     selectedChapter,
     reviewActive,
     inboxPointCount,
@@ -13,9 +14,11 @@
     onGoHome,
     onSelectReview,
     onSelectChapter,
+    onSelectEpisode,
     onOpenSettings,
   }: {
     book: BookPreview | null;
+    podcast: PodcastItem | null;
     selectedChapter: number | null;
     reviewActive: boolean;
     inboxPointCount: number;
@@ -24,6 +27,7 @@
     onGoHome: () => void;
     onSelectReview: () => void;
     onSelectChapter: (index: number | null) => void;
+    onSelectEpisode: (episodeId: string) => void;
     onOpenSettings: () => void;
   } = $props();
 
@@ -102,6 +106,35 @@
               aria-current={!reviewActive && item.number === activeChapterNumber ? "true" : undefined}
               title={item.title}
               onclick={() => onSelectChapter(index)}
+            >
+              <span class="line-clamp-2 wrap-anywhere">{item.title}</span>
+            </Button>
+          </li>
+        {/each}
+      </ul>
+    </nav>
+  {:else if podcast}
+    <div class="flex min-w-0 shrink-0 items-center justify-between gap-2 px-4 py-3">
+      <h2 id="episodes-title" class="truncate text-xs font-semibold" title={podcast.show.title}>
+        {podcast.show.title}
+      </h2>
+      <span class="shrink-0 text-xs tabular-nums text-muted-foreground">{podcast.episodes.length} 期</span>
+    </div>
+    <nav
+      class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2.5 pb-3"
+      aria-labelledby="episodes-title"
+    >
+      <ul class="flex flex-col gap-1">
+        {#each podcast.episodes as item (item.episode_id)}
+          {@const selected = !reviewActive && item.episode_id === podcast.episode_id}
+          <li>
+            <Button
+              variant={selected ? "secondary" : "ghost"}
+              class="h-auto w-full justify-start py-2 text-left whitespace-normal"
+              aria-current={selected ? "true" : undefined}
+              disabled={busy}
+              title={item.title}
+              onclick={() => onSelectEpisode(item.episode_id)}
             >
               <span class="line-clamp-2 wrap-anywhere">{item.title}</span>
             </Button>

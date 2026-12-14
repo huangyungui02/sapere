@@ -30,9 +30,9 @@
     onOpenSettings: () => void;
     onSelectReview: () => void;
     onSelectBook: (bookId: string) => void;
-    onSelectPodcast: (episodeId: string) => void;
+    onSelectPodcast: (podcastId: string) => void;
     onDeleteBook: (book: Book) => void;
-    onDeletePodcast: (episode: PodcastMetadata) => void;
+    onDeletePodcast: (podcast: PodcastMetadata) => void;
   } = $props();
 
   let failedCovers = $state<Record<string, true>>({});
@@ -44,7 +44,7 @@
   const summaryText = $derived.by(() => {
     const parts: string[] = [];
     if (books.length) parts.push(`${books.length} 本书`);
-    if (podcasts.length) parts.push(`${podcasts.length} 期播客`);
+    if (podcasts.length) parts.push(`${podcasts.length} 档播客`);
     return parts.join(" · ");
   });
 
@@ -210,30 +210,30 @@
             <section aria-labelledby="shelf-podcasts-title" class="flex flex-col gap-4">
               <div class="flex items-baseline justify-between">
                 <h2 id="shelf-podcasts-title" class="text-sm font-semibold text-foreground">播客</h2>
-                <span class="text-xs tabular-nums text-muted-foreground">{podcasts.length} 期</span>
+                <span class="text-xs tabular-nums text-muted-foreground">{podcasts.length} 档</span>
               </div>
 
               <ul class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {#each podcasts as episode (episode.episode_id)}
-                  {@const hasArtwork = Boolean(episode.cover_url && !failedCovers[episode.episode_id])}
+                {#each podcasts as podcast (podcast.podcast_id)}
+                  {@const hasArtwork = Boolean(podcast.cover_url && !failedCovers[podcast.podcast_id])}
                   <li>
                     <ContextMenu.Root>
                       <ContextMenu.Trigger class="block w-full">
                         <button
                           type="button"
                           disabled={busy}
-                          title={episode.title}
-                          onclick={() => onSelectPodcast(episode.episode_id)}
+                          title={podcast.title}
+                          onclick={() => onSelectPodcast(podcast.podcast_id)}
                           class="group flex w-full items-center gap-3.5 rounded-xl border border-border/80 bg-card p-3 text-left transition-colors hover:bg-accent/50 focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50"
                         >
                           <div class="grid size-14 shrink-0 place-items-center overflow-hidden rounded-lg border border-border/60 bg-muted/60 text-muted-foreground">
-                            {#if hasArtwork && episode.cover_url}
+                            {#if hasArtwork && podcast.cover_url}
                               <img
-                                src={episode.cover_url}
-                                alt={episode.title}
+                                src={podcast.cover_url}
+                                alt={podcast.title}
                                 loading="lazy"
                                 class="size-full object-cover"
-                                onerror={() => markCoverFailed(episode.episode_id)}
+                                onerror={() => markCoverFailed(podcast.podcast_id)}
                               />
                             {:else}
                               <Podcast size={20} aria-hidden="true" />
@@ -241,11 +241,11 @@
                           </div>
                           <div class="min-w-0 flex-1">
                             <p class="line-clamp-2 text-sm font-medium leading-snug text-foreground wrap-anywhere">
-                              {episode.title}
+                              {podcast.title}
                             </p>
-                            {#if episode.author || episode.show_title}
+                            {#if podcast.author}
                               <p class="mt-1 truncate text-xs text-muted-foreground">
-                                {episode.author || episode.show_title}
+                                {podcast.author}
                               </p>
                             {/if}
                           </div>
@@ -255,10 +255,10 @@
                         <ContextMenu.Item
                           variant="destructive"
                           disabled={busy}
-                          onSelect={() => onDeletePodcast(episode)}
+                          onSelect={() => onDeletePodcast(podcast)}
                         >
                           <Trash2 aria-hidden="true" />
-                          删除播客
+                          删除节目
                         </ContextMenu.Item>
                       </ContextMenu.Content>
                     </ContextMenu.Root>

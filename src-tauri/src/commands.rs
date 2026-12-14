@@ -7,7 +7,7 @@ use tauri::{
 
 use crate::{
     database::{
-        BookListItem, BookPreview, Library, Podcast, PodcastMetadata, Point, PointChatDelta,
+        BookListItem, BookPreview, Library, PodcastEpisode, PodcastMetadata, Point, PointChatDelta,
         PointSource, SettingsView,
     },
     epub::{analysis, chapters},
@@ -89,16 +89,24 @@ pub(crate) async fn list_podcasts(
 pub(crate) async fn import_podcast(
     url: String,
     library: State<'_, Library>,
-) -> Result<Podcast, String> {
+) -> Result<PodcastEpisode, String> {
     library.import_podcast(&url).await
 }
 
 #[tauri::command]
 pub(crate) async fn open_podcast(
+    podcast_id: String,
+    library: State<'_, Library>,
+) -> Result<PodcastEpisode, String> {
+    library.open_podcast(&podcast_id).await
+}
+
+#[tauri::command]
+pub(crate) async fn open_episode(
     episode_id: String,
     library: State<'_, Library>,
-) -> Result<Podcast, String> {
-    library.open_podcast(&episode_id).await
+) -> Result<PodcastEpisode, String> {
+    library.open_episode(&episode_id).await
 }
 
 #[tauri::command]
@@ -106,7 +114,7 @@ pub(crate) async fn extract_podcast(
     episode_id: String,
     progress: Channel<ExtractProgress>,
     library: State<'_, Library>,
-) -> Result<Podcast, String> {
+) -> Result<PodcastEpisode, String> {
     let report = Arc::new(move |update| {
         let _ = progress.send(update);
     });
@@ -115,10 +123,18 @@ pub(crate) async fn extract_podcast(
 
 #[tauri::command]
 pub(crate) async fn delete_podcast(
+    podcast_id: String,
+    library: State<'_, Library>,
+) -> Result<(), String> {
+    library.delete_podcast(&podcast_id).await
+}
+
+#[tauri::command]
+pub(crate) async fn delete_episode(
     episode_id: String,
     library: State<'_, Library>,
 ) -> Result<(), String> {
-    library.delete_podcast(&episode_id).await
+    library.delete_episode(&episode_id).await
 }
 
 #[tauri::command]

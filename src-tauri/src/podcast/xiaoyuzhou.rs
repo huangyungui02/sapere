@@ -17,11 +17,20 @@ const PROGRESS_INTERVAL: Duration = Duration::from_millis(250);
 pub(crate) struct Episode {
     pub title: String,
     pub author: Option<String>,
-    pub show_title: Option<String>,
     pub description: Option<String>,
     pub cover_url: Option<String>,
+    pub published_at: Option<String>,
+    pub show: Show,
     audio_url: Url,
     format: AudioFormat,
+}
+
+pub(crate) struct Show {
+    pub id: String,
+    pub title: String,
+    pub author: Option<String>,
+    pub description: Option<String>,
+    pub cover_url: Option<String>,
 }
 
 impl Episode {
@@ -206,8 +215,33 @@ fn parse_episode(page: &str) -> Result<Episode, String> {
             .map(str::trim)
             .filter(|value| !value.is_empty())
     };
-    let author = field("/author").or_else(|| field("/podcast/author"));
-    let show_title = field("/podcast/title");
+    let show_link = doc.select_single("a[href^='/podcast/']");
+    let show_href = show_link.attr("href");
+    let show_link_title = show_link.text();
+    let show_id = [
+        field("/podcast/pid"),
+        field("/pid"),
+        show_href
+            .as_deref()
+            .and_then(|href| href.strip_prefix("/podcast/"))
+            .and_then(|path| path.split(['/', '?', '#']).next()),
+    ]
+    .into_iter()
+    .flatten()
+    .find(|id| is_episode_id(id))
+    .ok_or("无法从单集页面识别所属播客节目。")?;
+    let show_title = field("/podcast/title")
+        .or_else(|| {
+            let title = show_link_title.trim();
+            (!title.is_empty()).then_some(title)
+        })
+        .ok_or("小宇宙单集页面缺少节目名。")?;
+    let cover = |value: &str| {
+        Url::parse(value)
+            .ok()
+            .filter(is_https)
+            .map(|url| url.to_string())
+    };
     let description = field("/description")
         .map(str::to_owned)
         .or_else(|| {
@@ -226,22 +260,25 @@ fn parse_episode(page: &str) -> Result<Episode, String> {
     let og_image = doc
         .select_single("meta[property='og:image']")
         .attr("content");
-    let cover_url = [
-        field("/image/picUrl"),
-        field("/podcast/image/picUrl"),
-        og_image.as_deref(),
-    ]
-    .into_iter()
-    .flatten()
-    .map(str::trim)
-    .find(|value| Url::parse(value).is_ok_and(|url| is_https(&url)))
-    .map(str::to_owned);
+    let show_cover = field("/podcast/image/picUrl").and_then(cover);
+    let cover_url = [field("/image/picUrl"), og_image.as_deref()]
+        .into_iter()
+        .flatten()
+        .find_map(|value| cover(value.trim()))
+        .filter(|value| Some(value) != show_cover.as_ref());
     Ok(Episode {
         title: title.to_owned(),
-        author: author.map(str::to_owned),
-        show_title: show_title.map(str::to_owned),
+        author: field("/author").map(str::to_owned),
         description,
         cover_url,
+        published_at: field("/pubDate").map(str::to_owned),
+        show: Show {
+            id: show_id.to_ascii_lowercase(),
+            title: show_title.to_owned(),
+            author: field("/podcast/author").map(str::to_owned),
+            description: field("/podcast/description").map(str::to_owned),
+            cover_url: show_cover,
+        },
         audio_url,
         format,
     })
@@ -283,8 +320,7 @@ pub(crate) async fn download_audio_to_temp(
     }
     let total = response.content_length();
     report(0, total);
-    let temp = tempfile::tempfile()
-        .map_err(|error| format!("无法创建临时音频文件：{error}"))?;
+    let temp = tempfile::tempfile().map_err(|error| format!("无法创建临时音频文件：{error}"))?;
     let mut file = tokio::fs::File::from_std(temp);
     let mut bytes = 0;
     let mut last_report = Instant::now();
@@ -347,6 +383,7 @@ mod tests {
             <meta content="张国伟 &amp; 罗永浩" property="og:title">
             <meta property="og:video" content="https://media.xyzcdn.net/video.mp4">
             <meta property="og:audio" content="https://media.xyzcdn.net/audio.m4a?a=1&amp;b=2">
+            <a href="/podcast/5e4ee557418a84a0466737b7">所属节目</a>
         "#,
         )
         .unwrap();
@@ -364,14 +401,17 @@ mod tests {
             <meta property="og:audio" content="https://media.xyzcdn.net.example.org/audio.mp3">
             <script id="__NEXT_DATA__" type="application/json">
                 {"props":{"pageProps":{"episode":{"title":"节目","isPrivateMedia":false,
-                    "podcast":{"title":"播客","author":"主播"},"description":"单集介绍",
+                    "podcast":{"pid":"5e4ee557418a84a0466737b7","title":"播客","author":"主播",
+                        "description":"节目介绍"},"description":"单集介绍","pubDate":"2026-12-01T08:00:00.000Z",
                     "enclosure":{"url":"https://media.xyzcdn.net/audio.mp3"}}}}}
             </script>
         "#;
         let episode = parse_episode(page).unwrap();
         assert_eq!(episode.title, "节目");
-        assert_eq!(episode.author.as_deref(), Some("主播"));
-        assert_eq!(episode.show_title.as_deref(), Some("播客"));
+        assert_eq!(episode.show.author.as_deref(), Some("主播"));
+        assert_eq!(episode.show.id, "5e4ee557418a84a0466737b7");
+        assert_eq!(episode.show.title, "播客");
+        assert_eq!(episode.show.description.as_deref(), Some("节目介绍"));
         assert_eq!(episode.description.as_deref(), Some("单集介绍"));
         assert_eq!(
             episode.audio_url.as_str(),

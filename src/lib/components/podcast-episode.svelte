@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Check, Copy, FileText, Sparkles } from "@lucide/svelte";
+  import { Check, Copy, FileText, Sparkles, Trash2 } from "@lucide/svelte";
   import { Button } from "#lib/components/ui/button/index.js";
   import type { PodcastItem } from "#lib/types.js";
 
@@ -7,16 +7,20 @@
     episode,
     loading,
     onExtract,
+    onDelete,
   }: {
     episode: PodcastItem;
     loading: boolean;
     onExtract: () => void;
+    onDelete: (episode: PodcastItem) => void;
   } = $props();
   let playbackFailed = $state(false);
   let copied = $state(false);
   let audioEl = $state<HTMLAudioElement>();
 
   const hasTranscript = $derived(Boolean(episode.transcript?.length));
+  const author = $derived(episode.author ?? episode.show.author);
+  const cover = $derived(episode.cover_url ?? episode.show.cover_url);
   const transcriptWordCount = $derived(
     episode.transcript?.reduce((sum, seg) => sum + seg.text.length, 0) ?? 0,
   );
@@ -79,25 +83,33 @@
     >
       <header class="flex flex-col gap-3">
         <div class="flex flex-wrap items-start justify-between gap-3">
+          {#if cover}
+            <img src={cover} alt="" class="size-12 shrink-0 rounded-md object-cover sm:size-14" />
+          {/if}
           <div class="min-w-0 flex-1">
             <h2 id="episode-title" class="text-2xl font-semibold tracking-tight wrap-anywhere sm:text-3xl">{episode.title}</h2>
-            {#if episode.author || episode.show_title}
-              <p class="mt-2 text-sm wrap-anywhere text-muted-foreground">
-                {episode.author || episode.show_title}{episode.author && episode.show_title && episode.show_title !== episode.author ? ` · ${episode.show_title}` : ""}
-              </p>
-            {/if}
+            <p class="mt-2 text-sm wrap-anywhere text-muted-foreground">
+              {episode.show.title}{author && author !== episode.show.title ? ` · ${author}` : ""}
+            </p>
           </div>
-          {#if !episode.analysis}
+          <div class="flex items-center gap-1">
+            {#if !episode.analysis}
+              <Button variant="outline" size="sm" disabled={loading} onclick={onExtract}>
+                <Sparkles data-icon="inline-start" aria-hidden="true" />
+                提取要点
+              </Button>
+            {/if}
             <Button
-              variant="outline"
-              size="sm"
+              variant="ghost"
+              size="icon-sm"
+              aria-label="删除单集"
+              title="删除单集"
               disabled={loading}
-              onclick={onExtract}
+              onclick={() => onDelete(episode)}
             >
-              <Sparkles data-icon="inline-start" aria-hidden="true" />
-              提取要点
+              <Trash2 aria-hidden="true" />
             </Button>
-          {/if}
+          </div>
         </div>
       </header>
 

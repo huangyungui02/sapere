@@ -35,16 +35,26 @@ export type TranscriptSegment = {
 };
 
 export type PodcastMetadata = {
-  episode_id: string;
+  podcast_id: string;
   title: string;
   author: string | null;
-  show_title: string | null;
   description: string | null;
   cover_url: string | null;
-  audio_url: string | null;
 };
 
-export type PodcastItem = PodcastMetadata & {
+export type EpisodeListItem = {
+  episode_id: string;
+  title: string;
+  published_at: string | null;
+};
+
+export type PodcastItem = EpisodeListItem & {
+  author: string | null;
+  description: string | null;
+  cover_url: string | null;
+  audio_url: string;
+  show: PodcastMetadata;
+  episodes: EpisodeListItem[];
   transcript: TranscriptSegment[] | null;
   analysis: PodcastAnalysis | null;
 };

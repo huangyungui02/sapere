@@ -20,17 +20,17 @@ const MAX_MESSAGE_CHARS: usize = 2000;
 const MAX_POINT_CONTENT_CHARS: usize = 2000;
 
 const SELECT_POINTS: &str = "SELECT *, <string> record::id(id) AS point_id,
-    record::tb(content_id.source) AS source_kind,
+    IF record::tb(content_id.source) = 'book' { 'book' } ELSE { 'podcast' } AS source_kind,
     <string> record::id(content_id.source) AS source_id,
-    content_id.source.title AS source_title,
+    IF record::tb(content_id.source) = 'book' { content_id.source.title }
+        ELSE { content_id.source.podcast.title } AS source_title,
     IF record::tb(content_id.source) = 'book' { content_id.number } ELSE { NONE } AS chapter_number,
-    IF record::tb(content_id.source) = 'book' { content_id.title }
-        ELSE { content_id.source.show_title } AS source_subtitle,
+    content_id.title AS source_subtitle,
     IF record::tb(content_id.source) = 'book' {
         IF array::len(content_id.source.authors) > 0 {
             array::join(content_id.source.authors, '、')
         } ELSE { NONE }
-    } ELSE { content_id.source.author } AS source_creator
+    } ELSE { content_id.source.author ?? content_id.source.podcast.author } AS source_creator
     FROM $target;";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, SurrealValue)]
@@ -329,15 +329,19 @@ impl Library {
                 })
             }
             "podcast" => {
-                let podcast = self
-                    .find_podcast_metadata(&point.source_id)
+                let episode = self
+                    .find_episode_metadata(&point.source_id)
                     .await?
-                    .ok_or("原播客已从书库删除。")?;
+                    .ok_or("原单集已从书库删除。")?;
+                let show = self
+                    .find_podcast_metadata(episode.podcast)
+                    .await?
+                    .ok_or("原节目已从书库删除。")?;
                 Ok(PointSource::Podcast {
-                    episode_id: podcast.episode_id,
-                    title: podcast.title,
-                    show_title: podcast.show_title,
-                    author: podcast.author,
+                    episode_id: episode.episode_id,
+                    title: episode.title,
+                    show_title: Some(show.title),
+                    author: episode.author.or(show.author),
                     transcript: content.transcript.ok_or("该播客缺少转录。")?,
                 })
             }
@@ -526,19 +530,22 @@ mod tests {
                     .unwrap();
 
                 let episode_id = "66112233445566778899aabb";
+                let podcast_id = "66112233445566778899aaaa";
                 library
                     .db
                     .query(
-                        "CREATE $record CONTENT {
+                        "CREATE $podcast SET podcast_id = $podcast_id, title = '测试节目', author = '主播甲' RETURN NONE;
+                         CREATE $episode CONTENT {
+                            podcast: $podcast,
                             episode_id: $episode_id,
-                            title: '测试播客',
-                            show_title: '测试节目',
-                            author: '主播甲',
+                            title: '测试单集',
                             audio_extension: 'm4a',
                             audio_url: 'https://example.com/episode.m4a'
-                        } RETURN NONE;",
+                         } RETURN NONE;",
                     )
-                    .bind(("record", RecordId::new("podcast", episode_id.to_owned())))
+                    .bind(("podcast", RecordId::new("podcast", podcast_id.to_owned())))
+                    .bind(("podcast_id", podcast_id.to_owned()))
+                    .bind(("episode", RecordId::new("episode", episode_id.to_owned())))
                     .bind(("episode_id", episode_id.to_owned()))
                     .await
                     .unwrap()
@@ -546,7 +553,7 @@ mod tests {
                     .unwrap();
 
                 let metadata = library
-                    .find_podcast_metadata(episode_id)
+                    .find_episode_metadata(episode_id)
                     .await
                     .unwrap()
                     .unwrap();
@@ -649,8 +656,8 @@ mod tests {
                     .iter()
                     .find(|p| p.source_kind == "podcast" && p.position == 0)
                     .unwrap();
-                assert_eq!(podcast_point.source_title, "测试播客");
-                assert_eq!(podcast_point.source_subtitle.as_deref(), Some("测试节目"));
+                assert_eq!(podcast_point.source_title, "测试节目");
+                assert_eq!(podcast_point.source_subtitle.as_deref(), Some("测试单集"));
                 assert_eq!(podcast_point.source_creator.as_deref(), Some("主播甲"));
 
                 match library
@@ -699,7 +706,7 @@ mod tests {
                     )
                     .await;
                 assert!(repeated_analysis.is_err());
-                let podcast = library.open_podcast(episode_id).await.unwrap();
+                let podcast = library.open_episode(episode_id).await.unwrap();
                 let analysis = podcast.analysis.unwrap();
                 assert_eq!(analysis.summary, "播客摘要。");
                 assert_eq!(analysis.points, ["第二条播客要点。"]);
@@ -709,7 +716,8 @@ mod tests {
                 assert_eq!(after_book_delete.len(), 1);
                 assert_eq!(after_book_delete[0].source_kind, "podcast");
 
-                library.delete_podcast(episode_id).await.unwrap();
+                library.delete_episode(episode_id).await.unwrap();
+                assert!(library.list_podcasts().await.unwrap().is_empty());
                 assert!(library.list_points().await.unwrap().is_empty());
                 let sources: Vec<RecordId> = library
                     .db
