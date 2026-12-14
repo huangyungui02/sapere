@@ -1,5 +1,4 @@
 mod books;
-mod content;
 mod podcasts;
 mod points;
 mod settings;
@@ -61,17 +60,17 @@ impl Library {
             .map_err(database_error)?;
         db.query(
             "DEFINE TABLE IF NOT EXISTS book;
-             DEFINE TABLE IF NOT EXISTS content;
+             DEFINE TABLE IF NOT EXISTS chapter;
              DEFINE TABLE IF NOT EXISTS podcast;
              DEFINE TABLE IF NOT EXISTS episode;
              DEFINE TABLE IF NOT EXISTS point;
              DEFINE TABLE IF NOT EXISTS setting;
-             DEFINE FIELD OVERWRITE source ON content TYPE record<book | episode>;
+             DEFINE FIELD IF NOT EXISTS book ON chapter TYPE record<book>;
              DEFINE FIELD IF NOT EXISTS podcast ON episode TYPE record<podcast>;
-             DEFINE FIELD IF NOT EXISTS content_id ON point TYPE record<content>;
-             DEFINE INDEX IF NOT EXISTS content_source_number ON content FIELDS source, number UNIQUE;
+             DEFINE FIELD IF NOT EXISTS source ON point TYPE record<chapter | episode>;
+             DEFINE INDEX IF NOT EXISTS chapter_book_number ON chapter FIELDS book, number UNIQUE;
              DEFINE INDEX IF NOT EXISTS episode_podcast ON episode FIELDS podcast;
-             DEFINE INDEX IF NOT EXISTS point_content_position ON point FIELDS content_id, position UNIQUE;
+             DEFINE INDEX IF NOT EXISTS point_source_position ON point FIELDS source, position UNIQUE;
              DEFINE INDEX IF NOT EXISTS point_status ON point FIELDS status;",
         )
         .await

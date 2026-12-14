@@ -20,17 +20,18 @@ const MAX_MESSAGE_CHARS: usize = 2000;
 const MAX_POINT_CONTENT_CHARS: usize = 2000;
 
 const SELECT_POINTS: &str = "SELECT *, <string> record::id(id) AS point_id,
-    IF record::tb(content_id.source) = 'book' { 'book' } ELSE { 'podcast' } AS source_kind,
-    <string> record::id(content_id.source) AS source_id,
-    IF record::tb(content_id.source) = 'book' { content_id.source.title }
-        ELSE { content_id.source.podcast.title } AS source_title,
-    IF record::tb(content_id.source) = 'book' { content_id.number } ELSE { NONE } AS chapter_number,
-    content_id.title AS source_subtitle,
-    IF record::tb(content_id.source) = 'book' {
-        IF array::len(content_id.source.authors) > 0 {
-            array::join(content_id.source.authors, '、')
+    IF record::tb(source) = 'chapter' { 'book' } ELSE { 'podcast' } AS source_kind,
+    IF record::tb(source) = 'chapter' { <string> record::id(source.book) }
+        ELSE { <string> record::id(source) } AS source_id,
+    IF record::tb(source) = 'chapter' { source.book.title }
+        ELSE { source.podcast.title } AS source_title,
+    source.number AS chapter_number,
+    source.title AS source_subtitle,
+    IF record::tb(source) = 'chapter' {
+        IF array::len(source.book.authors) > 0 {
+            array::join(source.book.authors, '、')
         } ELSE { NONE }
-    } ELSE { content_id.source.author ?? content_id.source.podcast.author } AS source_creator
+    } ELSE { source.author ?? source.podcast.author } AS source_creator
     FROM $target;";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, SurrealValue)]
@@ -46,7 +47,7 @@ pub(crate) struct PointMessage {
 pub(crate) struct Point {
     pub(crate) point_id: String,
     #[serde(skip)]
-    content_id: RecordId,
+    source: RecordId,
     pub(crate) source_kind: String,
     pub(crate) source_id: String,
     pub(crate) chapter_number: Option<u32>,
@@ -89,14 +90,23 @@ pub(crate) struct PointChatDelta {
 
 #[derive(SurrealValue)]
 #[surreal(crate = "surrealdb::types")]
-struct ContentSourceRow {
+struct ChapterSourceRow {
     title: String,
     number: u32,
-    markdown: Option<String>,
+    markdown: String,
+}
+
+#[derive(SurrealValue)]
+#[surreal(crate = "surrealdb::types")]
+struct EpisodeSourceRow {
+    episode_id: String,
+    title: String,
+    podcast: RecordId,
+    author: Option<String>,
     transcript: Option<Vec<TranscriptSegment>>,
 }
 
-pub(super) fn now_millis() -> i64 {
+fn now_millis() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
@@ -104,6 +114,44 @@ pub(super) fn now_millis() -> i64 {
 }
 
 impl Library {
+    pub(super) async fn save_source_analysis(
+        &self,
+        source: RecordId,
+        summary: String,
+        points: &[String],
+    ) -> Result<(), String> {
+        if summary.trim().is_empty() {
+            return Err("摘要不能为空。".into());
+        }
+        let _access = self.access.lock().await;
+        self.db
+            .query(
+                "BEGIN;
+                 LET $updated = UPDATE $source SET summary = $summary
+                     WHERE summary = NONE AND (record::tb(id) = 'chapter' OR transcript != NONE)
+                     RETURN VALUE id;
+                 IF array::len($updated) = 0 { THROW '原文缺失或已完成提炼。'; };
+                 FOR $position IN array::range(0, array::len($points)) {
+                     CREATE type::record('point', <string> rand::uuid()) SET
+                         source = $source,
+                         content = $points[$position],
+                         position = $position,
+                         status = 'inbox',
+                         created_at = $created_at,
+                         messages = [] RETURN NONE;
+                 };
+                 COMMIT;",
+            )
+            .bind(("source", source))
+            .bind(("summary", summary))
+            .bind(("points", points.to_vec()))
+            .bind(("created_at", now_millis()))
+            .await
+            .and_then(|response| response.check())
+            .map_err(database_error)?;
+        Ok(())
+    }
+
     pub async fn list_points(&self) -> Result<Vec<Point>, String> {
         let _access = self.access.lock().await;
         let mut points = self
@@ -305,15 +353,14 @@ impl Library {
     }
 
     async fn load_point_source(&self, point: &Point) -> Result<PointSource, String> {
-        let content: ContentSourceRow = self
-            .db
-            .select(point.content_id.clone())
-            .await
-            .map_err(database_error)?
-            .ok_or("找不到这条要点对应的原文。")?;
-
-        match point.source_kind.as_str() {
-            "book" => {
+        match point.source.table.as_str() {
+            "chapter" => {
+                let chapter: ChapterSourceRow = self
+                    .db
+                    .select(point.source.clone())
+                    .await
+                    .map_err(database_error)?
+                    .ok_or("找不到这条要点对应的章节。")?;
                 let book = self
                     .find(&point.source_id)
                     .await?
@@ -323,15 +370,17 @@ impl Library {
                     book_id: book.book_id,
                     book_title: book.title,
                     authors: book.authors,
-                    chapter_number: content.number,
-                    chapter_title: content.title,
-                    markdown: content.markdown.ok_or("该章节缺少原文。")?,
+                    chapter_number: chapter.number,
+                    chapter_title: chapter.title,
+                    markdown: chapter.markdown,
                 })
             }
-            "podcast" => {
-                let episode = self
-                    .find_episode_metadata(&point.source_id)
-                    .await?
+            "episode" => {
+                let episode: EpisodeSourceRow = self
+                    .db
+                    .select(point.source.clone())
+                    .await
+                    .map_err(database_error)?
                     .ok_or("原单集已从书库删除。")?;
                 let show = self
                     .find_podcast_metadata(episode.podcast)
@@ -342,7 +391,7 @@ impl Library {
                     title: episode.title,
                     show_title: Some(show.title),
                     author: episode.author.or(show.author),
-                    transcript: content.transcript.ok_or("该播客缺少转录。")?,
+                    transcript: episode.transcript.ok_or("该播客缺少转录。")?,
                 })
             }
             _ => Err("不支持的认知要点来源类型。".into()),
@@ -513,15 +562,15 @@ mod tests {
 
                 let ids: Vec<RecordId> = library
                     .db
-                    .query("SELECT VALUE id FROM content WHERE source = $source ORDER BY number;")
-                    .bind(("source", RecordId::new("book", book_id.clone())))
+                    .query("SELECT VALUE id FROM chapter WHERE book = $book ORDER BY number;")
+                    .bind(("book", RecordId::new("book", book_id.clone())))
                     .await
                     .unwrap()
                     .take(0)
                     .unwrap();
 
                 library
-                    .save_content_analysis(
+                    .save_source_analysis(
                         ids[0].clone(),
                         "第一章摘要。".into(),
                         &["第一条书籍要点。".into(), "第二条书籍要点。".into()],
@@ -552,14 +601,9 @@ mod tests {
                     .check()
                     .unwrap();
 
-                let metadata = library
-                    .find_episode_metadata(episode_id)
-                    .await
-                    .unwrap()
-                    .unwrap();
                 library
                     .save_podcast_transcript(
-                        &metadata,
+                        episode_id,
                         &[TranscriptSegment {
                             start_secs: 10,
                             text: "这是一段播客转录。".into(),
@@ -587,6 +631,7 @@ mod tests {
                     .iter()
                     .find(|p| p.source_kind == "book" && p.position == 0)
                     .unwrap();
+                assert_eq!(book_point.source, ids[0]);
                 assert_eq!(book_point.source_title, book.book.title);
                 assert_eq!(
                     book_point.source_subtitle.as_deref(),
@@ -656,6 +701,7 @@ mod tests {
                     .iter()
                     .find(|p| p.source_kind == "podcast" && p.position == 0)
                     .unwrap();
+                assert_eq!(podcast_point.source, RecordId::new("episode", episode_id.to_owned()));
                 assert_eq!(podcast_point.source_title, "测试节目");
                 assert_eq!(podcast_point.source_subtitle.as_deref(), Some("测试单集"));
                 assert_eq!(podcast_point.source_creator.as_deref(), Some("主播甲"));
@@ -719,15 +765,6 @@ mod tests {
                 library.delete_episode(episode_id).await.unwrap();
                 assert!(library.list_podcasts().await.unwrap().is_empty());
                 assert!(library.list_points().await.unwrap().is_empty());
-                let sources: Vec<RecordId> = library
-                    .db
-                    .query("SELECT VALUE source FROM content;")
-                    .await
-                    .unwrap()
-                    .take(0)
-                    .unwrap();
-                assert!(sources.is_empty());
-
                 library.shutdown().await.unwrap();
             }))
             .unwrap();

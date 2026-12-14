@@ -14,7 +14,7 @@ use crate::epub::{
     chapters::{self, Chapter},
 };
 
-use super::{Library, content::Content, database_error};
+use super::{Library, database_error};
 
 #[derive(Clone, Serialize, SurrealValue)]
 #[surreal(crate = "surrealdb::types")]
@@ -52,7 +52,18 @@ pub struct BookPreview {
     pub(super) chapters: Vec<Chapter>,
 }
 
-impl Content {
+#[derive(SurrealValue)]
+#[surreal(crate = "surrealdb::types")]
+struct ChapterRow {
+    id: RecordId,
+    title: String,
+    number: u32,
+    markdown: String,
+    summary: Option<String>,
+    points: Vec<String>,
+}
+
+impl ChapterRow {
     fn take_chapter_analysis(&mut self) -> Option<ChapterAnalysis> {
         Some(ChapterAnalysis {
             summary: self.summary.take()?,
@@ -155,8 +166,8 @@ impl Library {
                 "BEGIN;
                  CREATE $record CONTENT $book RETURN NONE;
                  FOR $chapter IN $chapters {
-                     CREATE content CONTENT {
-                         source: $record,
+                     CREATE chapter CONTENT {
+                         book: $record,
                          number: $chapter.number,
                          title: $chapter.title,
                          markdown: $chapter.markdown
@@ -194,7 +205,7 @@ impl Library {
             let _access = self.access.lock().await;
             let book = self.find(book_id).await?.ok_or("书库中没有这本书。")?;
             let chapter = self
-                .contents(RecordId::new("book", book_id.to_owned()), Some(number))
+                .chapters(RecordId::new("book", book_id.to_owned()), Some(number))
                 .await?
                 .into_iter()
                 .next()
@@ -205,17 +216,16 @@ impl Library {
             return Ok(analysis);
         }
 
-        let markdown = chapter.markdown.as_deref().ok_or("该章节缺少原文。")?;
         let api_key = self.resolve_gemini_api_key().await?;
         let analysis = analysis::analyze(
             api_key,
             &book.title,
             &book.authors,
             &chapter.title,
-            markdown,
+            &chapter.markdown,
         )
         .await?;
-        self.save_content_analysis(chapter.id, analysis.summary.clone(), &analysis.points)
+        self.save_source_analysis(chapter.id, analysis.summary.clone(), &analysis.points)
             .await?;
         Ok(analysis)
     }
@@ -255,8 +265,19 @@ impl Library {
     pub async fn delete(&self, book_id: &str) -> Result<(), String> {
         validate_id(book_id)?;
         let _access = self.access.lock().await;
-        self.delete_content_source(RecordId::new("book", book_id.to_owned()))
-            .await?;
+        self.db
+            .query(
+                "BEGIN;
+                 LET $chapters = SELECT VALUE id FROM chapter WHERE book = $book;
+                 DELETE point WHERE source IN $chapters RETURN NONE;
+                 DELETE chapter WHERE book = $book RETURN NONE;
+                 DELETE $book RETURN NONE;
+                 COMMIT;",
+            )
+            .bind(("book", RecordId::new("book", book_id.to_owned())))
+            .await
+            .and_then(|response| response.check())
+            .map_err(database_error)?;
         remove_directory(&self.books.join(book_id))
     }
 
@@ -264,9 +285,9 @@ impl Library {
         self.db
             .query(
                 "SELECT id, number, title, summary
-                 FROM content WHERE source = $source ORDER BY number;",
+                 FROM chapter WHERE book = $book ORDER BY number;",
             )
-            .bind(("source", RecordId::new("book", book_id.to_owned())))
+            .bind(("book", RecordId::new("book", book_id.to_owned())))
             .await
             .and_then(|mut response| response.take(0))
             .map_err(database_error)
@@ -303,21 +324,40 @@ impl Library {
             .map_err(database_error)
     }
 
+    async fn chapters(
+        &self,
+        book: RecordId,
+        number: Option<u32>,
+    ) -> Result<Vec<ChapterRow>, String> {
+        self.db
+            .query(
+                "SELECT id, title, number, markdown, summary,
+                    (SELECT VALUE content FROM point WHERE source = $parent.id ORDER BY position) AS points
+                 FROM chapter WHERE book = $book AND ($number = NONE OR number = $number)
+                 ORDER BY number;",
+            )
+            .bind(("book", book))
+            .bind(("number", number))
+            .await
+            .and_then(|mut response| response.take(0))
+            .map_err(database_error)
+    }
+
     async fn preview(&self, book: Book) -> Result<BookPreview, String> {
         let chapters = self
-            .contents(RecordId::new("book", book.book_id.clone()), None)
+            .chapters(RecordId::new("book", book.book_id.clone()), None)
             .await?
             .into_iter()
-            .map(|mut content| {
-                let analysis = content.take_chapter_analysis();
-                Ok(Chapter {
-                    number: content.number,
-                    title: content.title,
-                    markdown: content.markdown.ok_or("该章节缺少原文。")?,
+            .map(|mut chapter| {
+                let analysis = chapter.take_chapter_analysis();
+                Chapter {
+                    number: chapter.number,
+                    title: chapter.title,
+                    markdown: chapter.markdown,
                     analysis,
-                })
+                }
             })
-            .collect::<Result<Vec<_>, &str>>()?;
+            .collect();
         Ok(BookPreview {
             directory: self.books.join(&book.book_id),
             book,
@@ -402,8 +442,8 @@ mod tests {
 
                 let ids: Vec<RecordId> = library
                     .db
-                    .query("SELECT VALUE id FROM content WHERE source = $source ORDER BY number;")
-                    .bind(("source", RecordId::new("book", expected_id.clone())))
+                    .query("SELECT VALUE id FROM chapter WHERE book = $book ORDER BY number;")
+                    .bind(("book", RecordId::new("book", expected_id.clone())))
                     .await
                     .unwrap()
                     .take(0)
@@ -417,7 +457,7 @@ mod tests {
                     (ids[1].clone(), vec![], "本章介绍练习的背景。"),
                 ] {
                     library
-                        .save_content_analysis(id, summary.into(), &points)
+                        .save_source_analysis(id, summary.into(), &points)
                         .await
                         .unwrap();
                 }
@@ -474,13 +514,13 @@ mod tests {
                 assert!(!first.directory.exists());
                 assert!(
                     library
-                        .save_content_analysis(ids[0].clone(), analysis.summary, &analysis.points)
+                        .save_source_analysis(ids[0].clone(), analysis.summary, &analysis.points)
                         .await
                         .is_err()
                 );
                 let remaining: Vec<RecordId> = library
                     .db
-                    .query("SELECT VALUE source FROM content;")
+                    .query("SELECT VALUE book FROM chapter;")
                     .await
                     .unwrap()
                     .take(0)
