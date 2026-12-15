@@ -35,6 +35,7 @@
   let preview = $state.raw<BookPreview | null>(null);
   let podcast = $state.raw<PodcastItem | null>(null);
   let reviewMode = $state(false);
+  let pointMergeOpen = $state(false);
   let selectedChapter = $state<number | null>(null);
   let pending = $state<string | null>(null);
   let notice = $state("");
@@ -435,6 +436,7 @@
         {inboxPointCount}
         {settings}
         busy={!!pending}
+        inert={pointMergeOpen}
         onGoHome={goHome}
         onSelectReview={openReview}
         onSelectChapter={selectChapter}
@@ -452,6 +454,7 @@
           {reviewMode}
           {inboxPointCount}
           busy={!!pending}
+          inert={pointMergeOpen}
           onGoHome={goHome}
           onSelectChapter={selectChapter}
           onSelectEpisode={(episodeId) => void loadPodcast({ episodeId })}
@@ -467,6 +470,7 @@
             onPointUpdated={handlePointUpdated}
             onPointsChanged={handlePointsChanged}
             onError={(message) => (notice = message)}
+            onMergeOpenChange={(open) => (pointMergeOpen = open)}
           />
         {:else if preview}
           {#key preview.book_id}

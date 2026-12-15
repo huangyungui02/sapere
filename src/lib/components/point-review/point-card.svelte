@@ -80,6 +80,7 @@
         {/if}
         {#if reviewActions.onMerge}
           <Button
+            data-point-merge
             variant="outline"
             size="sm"
             disabled={reviewActions.disabled || reviewActions.sending}

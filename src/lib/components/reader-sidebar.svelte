@@ -12,6 +12,7 @@
     inboxPointCount,
     settings,
     busy,
+    inert = false,
     onGoHome,
     onSelectReview,
     onSelectChapter,
@@ -26,6 +27,7 @@
     inboxPointCount: number;
     settings: SettingsView | null;
     busy: boolean;
+    inert?: boolean;
     onGoHome: () => void;
     onSelectReview: () => void;
     onSelectChapter: (index: number | null) => void;
@@ -45,6 +47,7 @@
 <aside
   class="hidden min-h-0 min-w-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground md:flex"
   aria-label="侧边导航"
+  {inert}
 >
   <div class="flex shrink-0 flex-col gap-1 border-b border-sidebar-border p-2.5">
     <Button

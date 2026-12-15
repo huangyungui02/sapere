@@ -39,6 +39,7 @@
     onPointUpdated,
     onPointsChanged,
     onError,
+    onMergeOpenChange,
   }: {
     points: PointItem[];
     models: GeminiModelInfo[];
@@ -46,6 +47,7 @@
     onPointUpdated: (point: PointItem) => void;
     onPointsChanged: (changes: PointChanges) => void;
     onError: (message: string) => void;
+    onMergeOpenChange: (open: boolean) => void;
   } = $props();
 
   let activeTab = $state<PointStatus>("inbox");
@@ -221,14 +223,26 @@
     }
   }
 
-  function openMerge(matches: ReturnType<typeof stackPreviews>) {
-    if (!currentPointId || !matches.length || busy || updatingStatus || sendingPointId) return;
+  async function openMerge(matches: ReturnType<typeof stackPreviews>) {
+    if (!currentPointId || !matches.length || busy || updatingStatus || sendingPointId || mergeDraft) return;
     mergeDraft = {
       pointIds: [currentPointId, ...matches.map(({ point }) => point.point_id)],
       content: null,
       error: "",
     };
+    expandedPointId = currentPointId;
+    onMergeOpenChange(true);
     void generateMergeDraft();
+    await tick();
+    document.getElementById("point-merge-title")?.focus({ preventScroll: true });
+  }
+
+  async function cancelMerge() {
+    if (mergeProgress) return;
+    mergeDraft = null;
+    onMergeOpenChange(false);
+    await tick();
+    scrollContainer?.querySelector<HTMLButtonElement>("[data-point-merge]")?.focus({ preventScroll: true });
   }
 
   async function generateMergeDraft() {
@@ -262,7 +276,9 @@
       showSource = false;
       selectPoint(merged);
       mergeDraft = null;
+      onMergeOpenChange(false);
       scrollContainer?.scrollTo(0, 0);
+      scrollContainer?.focus({ preventScroll: true });
     } catch (error) {
       draft.error = error instanceof Error ? error.message : String(error);
     } finally {
@@ -355,7 +371,14 @@
   }
 
   function handleWindowKeydown(event: KeyboardEvent) {
-    if (mergeDraft || mergedToDelete) return;
+    if (mergeDraft) {
+      if (event.key === "Escape" && !mergeProgress) {
+        event.preventDefault();
+        void cancelMerge();
+      }
+      return;
+    }
+    if (mergedToDelete) return;
     const target = event.target;
     if (
       target instanceof HTMLInputElement ||
@@ -382,15 +405,15 @@
   <div class="relative z-10">
     <PointCard
       {point}
-      {showSource}
+      showSource={showSource && !mergeDraft}
       reviewActions={{
-        disabled: busy || updatingStatus,
+        disabled: busy || updatingStatus || mergeDraft !== null,
         sending: sendingPointId !== null,
         onSetStatus: (status) => void setStatus(status),
         onDelete: () => void deleteCurrentPoint(),
-        onMerge: similarCards.length ? () => openMerge(similarCards) : undefined,
+        onMerge: similarCards.length ? () => void openMerge(similarCards) : undefined,
       }}
-      onToggleSource={() => void toggleSource()}
+      onToggleSource={mergeDraft ? undefined : () => void toggleSource()}
     />
   </div>
 {/snippet}
@@ -404,6 +427,7 @@
           size="sm"
           role="tab"
           aria-selected={activeTab === tab.value}
+          disabled={mergeDraft !== null}
           onclick={() => selectTab(tab.value)}
         >
           <span>{tab.label}</span>
@@ -424,7 +448,7 @@
           size="icon-sm"
           aria-label="上一张卡片"
           title="上一张（←）"
-          disabled={filteredPoints.length <= 1}
+          disabled={filteredPoints.length <= 1 || mergeDraft !== null}
           onclick={() => stepCard(-1)}
         >
           <ChevronLeft aria-hidden="true" />
@@ -434,7 +458,7 @@
           size="icon-sm"
           aria-label="下一张卡片"
           title="下一张（→）"
-          disabled={filteredPoints.length <= 1}
+          disabled={filteredPoints.length <= 1 || mergeDraft !== null}
           onclick={() => stepCard(1)}
         >
           <ChevronRight aria-hidden="true" />
@@ -446,13 +470,14 @@
   {#if currentPoint}
     <div
       class={[
-        "grid min-h-0 flex-1 grid-cols-1 overflow-hidden lg:grid-rows-[minmax(0,1fr)]",
-        showSource
-          ? "grid-rows-[minmax(0,1fr)] lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]"
+        "grid min-h-0 flex-1 grid-cols-1 overflow-hidden",
+        mergeDraft
+          ? "grid-rows-[minmax(0,1fr)_minmax(0,1fr)] sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] sm:grid-rows-[minmax(0,1fr)]"
           : "grid-rows-[minmax(0,1fr)]",
+        showSource && !mergeDraft && "lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]",
       ]}
     >
-      <div class={["flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden", showSource && "max-lg:hidden"]}>
+      <div class={["flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden", showSource && !mergeDraft && "max-lg:hidden"]}>
         <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
         <div
           bind:this={scrollContainer}
@@ -461,7 +486,8 @@
         >
           <div
             class={[
-              "mx-auto flex w-full max-w-2xl flex-col gap-7 px-4 py-6 sm:px-8 sm:py-8",
+              "mx-auto flex w-full max-w-2xl flex-col gap-7 px-4 py-6",
+              mergeDraft ? "xl:px-8 xl:py-8" : "sm:px-8 sm:py-8",
               !hasConversation && !stackExpanded && "my-auto",
             ]}
           >
@@ -597,16 +623,60 @@
           </div>
         </div>
 
-        <PointChatInput
-          {models}
-          showQuickPrompts={!hasConversation}
-          sending={sendingPointId !== null}
-          {busy}
-          onSend={(text, model, thinking) => void sendMessage(text, model, thinking)}
-        />
+        <div class={mergeDraft ? "hidden" : "contents"}>
+          <PointChatInput
+            {models}
+            showQuickPrompts={!hasConversation}
+            sending={sendingPointId !== null}
+            busy={busy || mergeDraft !== null}
+            onSend={(text, model, thinking) => void sendMessage(text, model, thinking)}
+          />
+        </div>
       </div>
 
-      {#if showSource}
+      {#if mergeDraft}
+        <aside
+          aria-labelledby="point-merge-title"
+          class="flex min-h-0 min-w-0 flex-col border-t bg-muted/20 sm:border-t-0 sm:border-l"
+        >
+          <header class="flex h-12 shrink-0 items-center border-b bg-background/80 px-4 sm:px-5">
+            <h3 id="point-merge-title" tabindex="-1" class="text-sm font-semibold focus:outline-none">
+              合并 {mergeDraft.pointIds.length} 条要点
+            </h3>
+          </header>
+          <div class="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain p-4 xl:p-8">
+            {#if mergeDraft.content !== null}
+              <Textarea
+                aria-label="合并后的要点正文"
+                class="field-sizing-fixed min-h-28 flex-1 resize-none px-4 py-3 text-base/7 sm:text-lg/8 md:text-lg/8"
+                bind:value={mergeDraft.content}
+                disabled={mergeProgress !== null}
+              />
+            {/if}
+            {#if mergeProgress}
+              <div role="status" class="flex shrink-0 items-center gap-2 text-sm text-muted-foreground">
+                <Spinner />
+                {mergeProgress === "drafting" ? "正在生成合并草稿…" : "正在生成向量并保存…"}
+              </div>
+            {/if}
+            {#if mergeDraft.error}
+              <p role="alert" class="text-sm text-destructive">{mergeDraft.error}</p>
+            {/if}
+          </div>
+          <footer class="flex shrink-0 flex-wrap justify-end gap-2 border-t bg-background/80 px-4 py-3 sm:px-5">
+            <Button variant="outline" disabled={mergeProgress !== null} onclick={() => void cancelMerge()}>
+              取消
+            </Button>
+            {#if mergeDraft.content !== null}
+              <Button disabled={mergeProgress !== null || !mergeDraft.content.trim()} onclick={() => void saveMerge()}>
+                保存
+              </Button>
+            {:else if !mergeProgress}
+              <Button onclick={() => void generateMergeDraft()}>重新生成</Button>
+            {/if}
+          </footer>
+        </aside>
+      {:else if showSource}
         <PointSourcePane
           source={currentSource}
           {pointsById}
@@ -645,53 +715,6 @@
     </div>
   {/if}
 </div>
-
-<Dialog.Root open={mergeDraft !== null} onOpenChange={(open) => {
-  if (!open && !mergeProgress) mergeDraft = null;
-}}>
-  <Dialog.Content
-    class="sm:max-w-xl"
-    showCloseButton={false}
-    escapeKeydownBehavior={mergeProgress ? "ignore" : "close"}
-    interactOutsideBehavior="ignore"
-  >
-    {#if mergeDraft}
-      <Dialog.Header>
-        <Dialog.Title>合并 {mergeDraft.pointIds.length} 条要点</Dialog.Title>
-        <Dialog.Description>保存后，新要点会进入「有用」。</Dialog.Description>
-      </Dialog.Header>
-      {#if mergeDraft.content !== null}
-        <Textarea
-          aria-label="合并后的要点正文"
-          class="max-h-[45vh] min-h-40"
-          bind:value={mergeDraft.content}
-          disabled={mergeProgress !== null}
-        />
-      {/if}
-      {#if mergeProgress}
-        <div role="status" class="flex items-center gap-2 text-sm text-muted-foreground">
-          <Spinner />
-          {mergeProgress === "drafting" ? "正在生成合并草稿…" : "正在生成向量并保存…"}
-        </div>
-      {/if}
-      {#if mergeDraft.error}
-        <p role="alert" class="text-sm text-destructive">{mergeDraft.error}</p>
-      {/if}
-      <Dialog.Footer>
-        <Button variant="outline" disabled={mergeProgress !== null} onclick={() => (mergeDraft = null)}>
-          取消
-        </Button>
-        {#if mergeDraft.content !== null}
-          <Button disabled={mergeProgress !== null || !mergeDraft.content.trim()} onclick={() => void saveMerge()}>
-            保存
-          </Button>
-        {:else if !mergeProgress}
-          <Button onclick={() => void generateMergeDraft()}>重新生成</Button>
-        {/if}
-      </Dialog.Footer>
-    {/if}
-  </Dialog.Content>
-</Dialog.Root>
 
 <Dialog.Root open={mergedToDelete !== null} onOpenChange={(open) => {
   if (!open && !updatingStatus) mergedToDelete = null;

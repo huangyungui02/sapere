@@ -10,6 +10,7 @@
     reviewMode,
     inboxPointCount,
     busy,
+    inert = false,
     onGoHome,
     onSelectChapter,
     onSelectEpisode,
@@ -22,6 +23,7 @@
     reviewMode: boolean;
     inboxPointCount: number;
     busy: boolean;
+    inert?: boolean;
     onGoHome: () => void;
     onSelectChapter: (index: number | null) => void;
     onSelectEpisode: (episodeId: string) => void;
@@ -30,7 +32,7 @@
   } = $props();
 </script>
 
-<div class="flex shrink-0 items-center justify-between gap-2 border-b bg-muted/35 px-3 py-2 md:hidden">
+<div class="flex shrink-0 items-center justify-between gap-2 border-b bg-muted/35 px-3 py-2 md:hidden" {inert}>
   <div class="flex min-w-0 flex-1 items-center gap-1.5">
     <Button variant="ghost" size="sm" disabled={busy} onclick={onGoHome}>
       <ArrowLeft data-icon="inline-start" aria-hidden="true" />
