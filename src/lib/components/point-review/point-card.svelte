@@ -2,6 +2,7 @@
   import {
     BookOpen,
     FileText,
+    GitMerge,
     Podcast,
     SkipForward,
     ThumbsUp,
@@ -23,6 +24,7 @@
       sending: boolean;
       onSetStatus: (status: PointStatus) => void;
       onDelete: () => void;
+      onMerge?: () => void;
     };
     onToggleSource?: () => void;
   } = $props();
@@ -33,8 +35,10 @@
     <div class="flex min-w-0 flex-1 items-center gap-2 text-sm text-muted-foreground">
       {#if point.source_kind === "book"}
         <BookOpen aria-hidden="true" class="size-3.5 shrink-0" />
-      {:else}
+      {:else if point.source_kind === "podcast"}
         <Podcast aria-hidden="true" class="size-3.5 shrink-0" />
+      {:else}
+        <GitMerge aria-hidden="true" class="size-3.5 shrink-0" />
       {/if}
       <p class="min-w-0 truncate font-medium text-foreground/75" title={point.source_title}>
         {point.source_title}
@@ -49,7 +53,7 @@
         onclick={onToggleSource}
       >
         <FileText data-icon="inline-start" aria-hidden="true" />
-        {showSource ? "收起原文" : "查看原文"}
+        {showSource ? "收起来源" : "查看来源"}
       </Button>
     {/if}
   </header>
@@ -72,6 +76,17 @@
           >
             <ThumbsUp data-icon="inline-start" aria-hidden="true" />
             有用
+          </Button>
+        {/if}
+        {#if reviewActions.onMerge}
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={reviewActions.disabled || reviewActions.sending}
+            onclick={reviewActions.onMerge}
+          >
+            <GitMerge data-icon="inline-start" aria-hidden="true" />
+            合并
           </Button>
         {/if}
         <Button

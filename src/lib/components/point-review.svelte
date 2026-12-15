@@ -6,12 +6,17 @@
   import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Layers } from "@lucide/svelte";
   import PointCard from "#lib/components/point-review/point-card.svelte";
   import PointChatInput from "#lib/components/point-review/point-chat-input.svelte";
+  import PointSourceLabel from "#lib/components/point-review/point-source-label.svelte";
   import PointSourcePane from "#lib/components/point-review/point-source-pane.svelte";
   import { Button } from "#lib/components/ui/button/index.js";
+  import * as Dialog from "#lib/components/ui/dialog/index.js";
   import { Spinner } from "#lib/components/ui/spinner/index.js";
+  import { Textarea } from "#lib/components/ui/textarea/index.js";
   import { renderMarkdown } from "#lib/markdown.js";
   import type {
     GeminiModelInfo,
+    MergedPointDeletion,
+    PointChanges,
     PointChatDelta,
     PointItem,
     PointSource,
@@ -32,14 +37,14 @@
     models,
     busy,
     onPointUpdated,
-    onPointDeleted,
+    onPointsChanged,
     onError,
   }: {
     points: PointItem[];
     models: GeminiModelInfo[];
     busy: boolean;
     onPointUpdated: (point: PointItem) => void;
-    onPointDeleted: (pointId: string) => void;
+    onPointsChanged: (changes: PointChanges) => void;
     onError: (message: string) => void;
   } = $props();
 
@@ -53,13 +58,19 @@
   let pendingUserMessage = $state<string | null>(null);
   let streamingReply = $state("");
   let updatingStatus = $state(false);
+  let mergeDraft = $state<{ pointIds: string[]; content: string | null; error: string } | null>(null);
+  let mergeProgress = $state<"drafting" | "saving" | null>(null);
+  let mergedToDelete = $state<PointItem | null>(null);
+  let deleteError = $state("");
   let scrollContainer = $state<HTMLElement>();
 
+  const availablePoints = $derived(points.filter((item) => !item.merged_into));
+  const pointsById = $derived(new Map(points.map((item) => [item.point_id, item])));
   const counts = $derived.by(() => {
     let inbox = 0;
     let useful = 0;
     let skipped = 0;
-    for (const item of points) {
+    for (const item of availablePoints) {
       if (item.status === "inbox") inbox += 1;
       else if (item.status === "useful") useful += 1;
       else if (item.status === "skipped") skipped += 1;
@@ -67,7 +78,7 @@
     return { inbox, useful, skipped };
   });
 
-  const filteredPoints = $derived(points.filter((item) => item.status === activeTab));
+  const filteredPoints = $derived(availablePoints.filter((item) => item.status === activeTab));
 
   const currentIndex = $derived.by(() => {
     if (!filteredPoints.length) return -1;
@@ -93,11 +104,11 @@
   const hasConversation = $derived(
     Boolean(currentPoint && (currentPoint.messages.length > 0 || isChattingCurrent)),
   );
-  const currentSource = $derived(
-    currentPoint?.source_deleted
-      ? DELETED_SOURCE
-      : currentPoint ? sourceCache[currentPoint.point_id] ?? null : null,
-  );
+  const currentSource = $derived.by(() => {
+    if (!currentPoint) return null;
+    if (currentPoint.source_deleted) return DELETED_SOURCE;
+    return sourceCache[currentPoint.point_id] ?? null;
+  });
 
   function selectTab(status: PointStatus) {
     if (activeTab === status) return;
@@ -116,8 +127,10 @@
 
   function stackPreviews(matches: SimilarPoint[]) {
     return matches.flatMap((match) => {
-      const point = points.find((item) => item.point_id === match.point_id && item.status === "useful");
-      return point ? [{ point, similarity: match.similarity }] : [];
+      const point = pointsById.get(match.point_id);
+      return point?.status === "useful" && !point.merged_into
+        ? [{ point, similarity: match.similarity }]
+        : [];
     });
   }
 
@@ -186,6 +199,11 @@
       busy ||
       !isTauri()
     ) return;
+    if (target.source_kind === "merged") {
+      mergedToDelete = target;
+      deleteError = "";
+      return;
+    }
     updatingStatus = true;
     const nextCandidate =
       filteredPoints[currentIndex + 1] ?? filteredPoints[currentIndex - 1] ?? null;
@@ -194,10 +212,83 @@
       const { [target.point_id]: _, ...restCache } = sourceCache;
       sourceCache = restCache;
       if (target.point_id === currentPointId) selectPoint(nextCandidate);
-      onPointDeleted(target.point_id);
+      onPointsChanged({ deleted_ids: [target.point_id], updated: [] });
       scrollContainer?.scrollTo(0, 0);
     } catch (error) {
       onError(error instanceof Error ? error.message : String(error));
+    } finally {
+      updatingStatus = false;
+    }
+  }
+
+  function openMerge(matches: ReturnType<typeof stackPreviews>) {
+    if (!currentPointId || !matches.length || busy || updatingStatus || sendingPointId) return;
+    mergeDraft = {
+      pointIds: [currentPointId, ...matches.map(({ point }) => point.point_id)],
+      content: null,
+      error: "",
+    };
+    void generateMergeDraft();
+  }
+
+  async function generateMergeDraft() {
+    const draft = mergeDraft;
+    if (!draft || mergeProgress) return;
+    mergeProgress = "drafting";
+    draft.error = "";
+    try {
+      draft.content = await invoke<string>("draft_point_merge", { pointIds: draft.pointIds });
+    } catch (error) {
+      draft.error = error instanceof Error ? error.message : String(error);
+    } finally {
+      mergeProgress = null;
+    }
+  }
+
+  async function saveMerge() {
+    const draft = mergeDraft;
+    const content = draft?.content?.trim();
+    if (!draft || !content || mergeProgress) return;
+    mergeProgress = "saving";
+    draft.error = "";
+    try {
+      const merged = await invoke<PointItem>("save_point_merge", { pointIds: draft.pointIds, content });
+      const sources = draft.pointIds.flatMap((id) => {
+        const point = pointsById.get(id);
+        return point ? [{ ...point, merged_into: merged.point_id }] : [];
+      });
+      onPointsChanged({ deleted_ids: [], updated: [merged, ...sources] });
+      activeTab = "useful";
+      showSource = false;
+      selectPoint(merged);
+      mergeDraft = null;
+      scrollContainer?.scrollTo(0, 0);
+    } catch (error) {
+      draft.error = error instanceof Error ? error.message : String(error);
+    } finally {
+      mergeProgress = null;
+    }
+  }
+
+  async function confirmMergedDeletion(deletion: MergedPointDeletion) {
+    const target = mergedToDelete;
+    if (!target || updatingStatus) return;
+    updatingStatus = true;
+    deleteError = "";
+    const nextCandidate =
+      filteredPoints[currentIndex + 1] ?? filteredPoints[currentIndex - 1] ?? null;
+    try {
+      const changes = await invoke<PointChanges>("delete_merged_point", {
+        pointId: target.point_id,
+        deletion,
+      });
+      for (const id of changes.deleted_ids) delete sourceCache[id];
+      onPointsChanged(changes);
+      selectPoint(nextCandidate);
+      mergedToDelete = null;
+      scrollContainer?.scrollTo(0, 0);
+    } catch (error) {
+      deleteError = error instanceof Error ? error.message : String(error);
     } finally {
       updatingStatus = false;
     }
@@ -264,6 +355,7 @@
   }
 
   function handleWindowKeydown(event: KeyboardEvent) {
+    if (mergeDraft || mergedToDelete) return;
     const target = event.target;
     if (
       target instanceof HTMLInputElement ||
@@ -285,6 +377,23 @@
 </script>
 
 <svelte:window onkeydown={handleWindowKeydown} />
+
+{#snippet reviewCard(point: PointItem, similarCards: ReturnType<typeof stackPreviews> = [])}
+  <div class="relative z-10">
+    <PointCard
+      {point}
+      {showSource}
+      reviewActions={{
+        disabled: busy || updatingStatus,
+        sending: sendingPointId !== null,
+        onSetStatus: (status) => void setStatus(status),
+        onDelete: () => void deleteCurrentPoint(),
+        onMerge: similarCards.length ? () => openMerge(similarCards) : undefined,
+      }}
+      onToggleSource={() => void toggleSource()}
+    />
+  </div>
+{/snippet}
 
 <div class="flex min-h-0 flex-1 flex-col overflow-hidden">
   <div class="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b px-4 py-2.5 sm:px-6">
@@ -357,22 +466,11 @@
             ]}
           >
             <div class="isolate">
-              <div class="relative z-10">
-                <PointCard
-                  point={currentPoint}
-                  {showSource}
-                  reviewActions={{
-                    disabled: busy || updatingStatus,
-                    sending: sendingPointId !== null,
-                    onSetStatus: (status) => void setStatus(status),
-                    onDelete: () => void deleteCurrentPoint(),
-                  }}
-                  onToggleSource={() => void toggleSource()}
-                />
-              </div>
-
-              {#await similarPoints then matches}
+              {#await similarPoints}
+                {@render reviewCard(currentPoint)}
+              {:then matches}
                 {@const similarCards = stackPreviews(matches ?? [])}
+                {@render reviewCard(currentPoint, similarCards)}
                 {#if similarCards.length}
                   <div role="group" aria-label="相似要点">
                     {#if !stackExpanded}
@@ -381,20 +479,24 @@
                         class="flex flex-col"
                         in:slide={{ duration: prefersReducedMotion.current ? 0 : 200 }}
                       >
-                        {#each similarCards as { point, similarity }, index (point.point_id)}
+                        {#each similarCards.slice(0, 3) as { point, similarity }, index (point.point_id)}
                           <button
                             type="button"
                             class="group relative -mt-3 flex min-w-0 items-center gap-3 rounded-2xl border bg-card px-4 pt-5 pb-2.5 text-left text-card-foreground shadow-xs transition-colors hover:border-primary/40 hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:px-5"
-                            style:z-index={similarCards.length - index}
+                            style:z-index={3 - index}
                             style:margin-inline={`${(index + 1) * 0.5}rem`}
                             aria-expanded={false}
                             aria-controls="expanded-similar-points"
+                            aria-label={`展开全部 ${similarCards.length} 条相似要点`}
                             onclick={() => void setStackExpanded(true)}
                           >
                             <span class="min-w-0 flex-1 truncate text-sm font-normal">{point.content}</span>
                             <span class="shrink-0 text-xs tabular-nums text-muted-foreground" title="余弦相似度">
                               {similarity.toFixed(2)}
                             </span>
+                            {#if index === 2 && similarCards.length > 3}
+                              <span class="shrink-0 text-xs text-muted-foreground">共 {similarCards.length} 条</span>
+                            {/if}
                             <ChevronDown aria-hidden="true" class="size-4 shrink-0 text-muted-foreground group-hover:text-foreground" />
                           </button>
                         {/each}
@@ -428,14 +530,14 @@
                               in:fly|global={{
                                 y: prefersReducedMotion.current ? 0 : -8,
                                 duration: prefersReducedMotion.current ? 0 : 200,
-                                delay: prefersReducedMotion.current ? 0 : index * 45,
+                                delay: prefersReducedMotion.current ? 0 : Math.min(index, 5) * 45,
                               }}
                             >
                               <p class="whitespace-pre-line text-base/relaxed font-normal wrap-anywhere">
                                 {point.content}
                               </p>
-                              <footer class="mt-2 flex items-baseline justify-between gap-3 text-xs text-muted-foreground">
-                                <span class="min-w-0 truncate" title={point.source_title}>{point.source_title}</span>
+                              <footer class="mt-2 flex items-center justify-between gap-3 text-xs text-muted-foreground">
+                                <PointSourceLabel {point} />
                                 <span class="shrink-0 tabular-nums" title="余弦相似度">{similarity.toFixed(2)}</span>
                               </footer>
                             </article>
@@ -446,6 +548,7 @@
                   </div>
                 {/if}
               {:catch}
+                {@render reviewCard(currentPoint)}
                 <p class="mt-2 px-2 text-xs text-muted-foreground">暂时无法读取相似要点。</p>
               {/await}
             </div>
@@ -506,6 +609,7 @@
       {#if showSource}
         <PointSourcePane
           source={currentSource}
+          {pointsById}
           loading={Boolean(currentPointId && loadingSources[currentPointId])}
           onClose={() => (showSource = false)}
         />
@@ -541,3 +645,80 @@
     </div>
   {/if}
 </div>
+
+<Dialog.Root open={mergeDraft !== null} onOpenChange={(open) => {
+  if (!open && !mergeProgress) mergeDraft = null;
+}}>
+  <Dialog.Content
+    class="sm:max-w-xl"
+    showCloseButton={false}
+    escapeKeydownBehavior={mergeProgress ? "ignore" : "close"}
+    interactOutsideBehavior="ignore"
+  >
+    {#if mergeDraft}
+      <Dialog.Header>
+        <Dialog.Title>合并 {mergeDraft.pointIds.length} 条要点</Dialog.Title>
+        <Dialog.Description>保存后，新要点会进入「有用」。</Dialog.Description>
+      </Dialog.Header>
+      {#if mergeDraft.content !== null}
+        <Textarea
+          aria-label="合并后的要点正文"
+          class="max-h-[45vh] min-h-40"
+          bind:value={mergeDraft.content}
+          disabled={mergeProgress !== null}
+        />
+      {/if}
+      {#if mergeProgress}
+        <div role="status" class="flex items-center gap-2 text-sm text-muted-foreground">
+          <Spinner />
+          {mergeProgress === "drafting" ? "正在生成合并草稿…" : "正在生成向量并保存…"}
+        </div>
+      {/if}
+      {#if mergeDraft.error}
+        <p role="alert" class="text-sm text-destructive">{mergeDraft.error}</p>
+      {/if}
+      <Dialog.Footer>
+        <Button variant="outline" disabled={mergeProgress !== null} onclick={() => (mergeDraft = null)}>
+          取消
+        </Button>
+        {#if mergeDraft.content !== null}
+          <Button disabled={mergeProgress !== null || !mergeDraft.content.trim()} onclick={() => void saveMerge()}>
+            保存
+          </Button>
+        {:else if !mergeProgress}
+          <Button onclick={() => void generateMergeDraft()}>重新生成</Button>
+        {/if}
+      </Dialog.Footer>
+    {/if}
+  </Dialog.Content>
+</Dialog.Root>
+
+<Dialog.Root open={mergedToDelete !== null} onOpenChange={(open) => {
+  if (!open && !updatingStatus) mergedToDelete = null;
+}}>
+  <Dialog.Content
+    class="sm:max-w-lg"
+    showCloseButton={false}
+    escapeKeydownBehavior={updatingStatus ? "ignore" : "close"}
+    interactOutsideBehavior="ignore"
+  >
+    <Dialog.Header>
+      <Dialog.Title>删除合并要点</Dialog.Title>
+      <Dialog.Description>
+        恢复要点会把本次合并前的要点放回「有用」。一起删除会同时移除所有层级的参与要点。
+      </Dialog.Description>
+    </Dialog.Header>
+    {#if deleteError}
+      <p role="alert" class="text-sm text-destructive">{deleteError}</p>
+    {/if}
+    <Dialog.Footer>
+      <Button variant="outline" disabled={updatingStatus} onclick={() => (mergedToDelete = null)}>取消</Button>
+      <Button variant="outline" disabled={updatingStatus} onclick={() => void confirmMergedDeletion("restore")}>
+        删除并恢复要点
+      </Button>
+      <Button variant="destructive" disabled={updatingStatus} onclick={() => void confirmMergedDeletion("delete_all")}>
+        一起删除
+      </Button>
+    </Dialog.Footer>
+  </Dialog.Content>
+</Dialog.Root>

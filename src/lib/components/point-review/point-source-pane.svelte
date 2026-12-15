@@ -1,22 +1,33 @@
 <script lang="ts">
   import { X } from "@lucide/svelte";
+  import PointSourceLabel from "#lib/components/point-review/point-source-label.svelte";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Spinner } from "#lib/components/ui/spinner/index.js";
   import { renderMarkdown } from "#lib/markdown.js";
-  import type { PointSource } from "#lib/types.js";
+  import type { PointItem, PointSource } from "#lib/types.js";
 
   let {
     source,
+    pointsById,
     loading,
     onClose,
   }: {
     source: PointSource | null;
+    pointsById: ReadonlyMap<string, PointItem>;
     loading: boolean;
     onClose: () => void;
   } = $props();
 
   const renderedHtml = $derived(
     source?.kind === "book_chapter" ? renderMarkdown(source.markdown, source.directory) : "",
+  );
+  const mergedSources = $derived(
+    source?.kind === "merged"
+      ? source.points.flatMap((point) => {
+          const item = pointsById.get(point.point_id);
+          return item ? [{ ...point, source_kind: item.source_kind, source_title: item.source_title }] : [];
+        })
+      : [],
   );
 
   function formatTimestamp(secs: number): string {
@@ -42,11 +53,11 @@
         {:else if source?.kind === "podcast"}
           {source.title}
         {:else}
-          原文
+          来源
         {/if}
       </h3>
     </div>
-    <Button variant="ghost" size="icon-sm" aria-label="关闭原文" onclick={onClose}>
+    <Button variant="ghost" size="icon-sm" aria-label="关闭来源" onclick={onClose}>
       <X aria-hidden="true" />
     </Button>
   </div>
@@ -60,7 +71,7 @@
       <div class="grid h-full place-items-center p-8">
         <div class="flex items-center gap-2 text-sm text-muted-foreground">
           <Spinner class="size-4" />
-          <span>正在加载原文…</span>
+          <span>正在加载来源…</span>
         </div>
       </div>
     {:else if source?.kind === "book_chapter"}
@@ -87,10 +98,23 @@
       {:else}
         <p class="p-6 text-sm text-muted-foreground">这期播客没有可用的转录文本。</p>
       {/if}
+    {:else if source?.kind === "merged"}
+      {#if mergedSources.length}
+        <ol class="mx-auto flex max-w-3xl flex-col gap-3 px-5 py-6 sm:px-8">
+          {#each mergedSources as point (point.point_id)}
+            <li class="flex flex-col gap-2 rounded-xl border bg-card px-4 py-3">
+              <p class="text-base/relaxed whitespace-pre-line wrap-anywhere">{point.content}</p>
+              <PointSourceLabel {point} />
+            </li>
+          {/each}
+        </ol>
+      {:else}
+        <p class="p-6 text-sm text-muted-foreground">暂无可查看的来源。</p>
+      {/if}
     {:else if source?.kind === "deleted"}
       <p class="p-6 text-sm text-muted-foreground">原文已被删除。</p>
     {:else}
-      <p class="p-6 text-sm text-muted-foreground">未能加载原文。</p>
+      <p class="p-6 text-sm text-muted-foreground">未能加载来源。</p>
     {/if}
   </div>
 </aside>

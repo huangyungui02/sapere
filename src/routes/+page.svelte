@@ -21,6 +21,7 @@
     PodcastExtractProgress,
     PodcastItem,
     PodcastMetadata,
+    PointChanges,
     PointItem,
     PointRetention,
     SettingsView,
@@ -44,7 +45,7 @@
 
   const inDetailView = $derived(Boolean(reviewMode || preview || podcast));
   const inboxPointCount = $derived(
-    points.reduce((count, item) => count + (item.status === "inbox" ? 1 : 0), 0),
+    points.reduce((count, item) => count + (item.status === "inbox" && !item.merged_into ? 1 : 0), 0),
   );
 
   onMount(() => {
@@ -220,10 +221,18 @@
     if (previous?.content !== updated.content) syncReaderPoints(updated);
   }
 
-  function handlePointDeleted(pointId: string) {
-    const deleted = points.find((point) => point.point_id === pointId);
-    points = points.filter((point) => point.point_id !== pointId);
-    if (deleted) syncReaderPoints(deleted);
+  function handlePointsChanged({ deleted_ids, updated }: PointChanges) {
+    const deletedIds = new Set(deleted_ids);
+    const updates = new Map(updated.map((point) => [point.point_id, point]));
+    const deleted = points.filter((point) => deletedIds.has(point.point_id));
+    const retained = points.flatMap((point) => {
+      if (deletedIds.has(point.point_id)) return [];
+      const update = updates.get(point.point_id);
+      updates.delete(point.point_id);
+      return [update ?? point];
+    });
+    points = [...updates.values(), ...retained];
+    for (const point of deleted) syncReaderPoints(point);
   }
 
   function triggerImportEpub() {
@@ -456,7 +465,7 @@
             models={geminiModels}
             busy={!!pending}
             onPointUpdated={handlePointUpdated}
-            onPointDeleted={handlePointDeleted}
+            onPointsChanged={handlePointsChanged}
             onError={(message) => (notice = message)}
           />
         {:else if preview}

@@ -7,8 +7,8 @@ use tauri::{
 
 use crate::{
     database::{
-        BookListItem, BookPreview, Library, PodcastEpisode, PodcastMetadata, Point, PointChatDelta,
-        PointRetention, PointSource, SettingsView, SimilarPoint,
+        BookListItem, BookPreview, Library, MergedPointDeletion, PodcastEpisode, PodcastMetadata,
+        Point, PointChanges, PointChatDelta, PointRetention, PointSource, SettingsView, SimilarPoint,
     },
     epub::{analysis, chapters},
     podcast::ExtractProgress,
@@ -154,6 +154,32 @@ pub(crate) async fn list_similar_points(
     library: State<'_, Library>,
 ) -> Result<Option<Vec<SimilarPoint>>, String> {
     library.list_similar_points(&point_id).await
+}
+
+#[tauri::command]
+pub(crate) async fn draft_point_merge(
+    point_ids: Vec<String>,
+    library: State<'_, Library>,
+) -> Result<String, String> {
+    library.draft_point_merge(&point_ids).await
+}
+
+#[tauri::command]
+pub(crate) async fn save_point_merge(
+    point_ids: Vec<String>,
+    content: String,
+    library: State<'_, Library>,
+) -> Result<Point, String> {
+    library.save_point_merge(&point_ids, &content).await
+}
+
+#[tauri::command]
+pub(crate) async fn delete_merged_point(
+    point_id: String,
+    deletion: MergedPointDeletion,
+    library: State<'_, Library>,
+) -> Result<PointChanges, String> {
+    library.delete_merged_point(&point_id, deletion).await
 }
 
 #[tauri::command]

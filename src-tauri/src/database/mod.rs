@@ -24,7 +24,10 @@ use crate::providers::gemini::EMBEDDING_DIMENSIONS;
 
 pub use books::{BookListItem, BookPreview};
 pub(crate) use podcasts::{PodcastEpisode, PodcastMetadata};
-pub(crate) use points::{Point, PointChatDelta, PointRetention, PointSource, SimilarPoint};
+pub(crate) use points::{
+    MergedPointDeletion, Point, PointChanges, PointChatDelta, PointRetention, PointSource,
+    SimilarPoint,
+};
 pub(crate) use settings::SettingsView;
 
 pub struct Library {
@@ -73,10 +76,12 @@ impl Library {
              DEFINE FIELD IF NOT EXISTS book ON chapter TYPE record<book>;
              DEFINE FIELD IF NOT EXISTS podcast ON episode TYPE record<podcast>;
              DEFINE FIELD OVERWRITE source ON point TYPE option<record<chapter | episode>>;
+             DEFINE FIELD IF NOT EXISTS merged_into ON point TYPE option<record<point>>;
              DEFINE INDEX IF NOT EXISTS chapter_book_number ON chapter FIELDS book, number UNIQUE;
              DEFINE INDEX IF NOT EXISTS episode_podcast ON episode FIELDS podcast;
              DEFINE INDEX IF NOT EXISTS point_source_position ON point FIELDS source, position UNIQUE;
              DEFINE INDEX IF NOT EXISTS point_status ON point FIELDS status;
+             DEFINE INDEX IF NOT EXISTS point_merged_into ON point FIELDS merged_into;
              DEFINE INDEX IF NOT EXISTS point_embedding_hnsw ON point FIELDS embedding
                  HNSW DIMENSION {EMBEDDING_DIMENSIONS} DIST COSINE TYPE F32;"
         ))

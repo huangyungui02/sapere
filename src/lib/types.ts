@@ -73,6 +73,7 @@ export type SettingsView = {
 
 export type PointStatus = "inbox" | "useful" | "skipped";
 export type PointRetention = "keep_all" | "keep_useful" | "delete_all";
+export type MergedPointDeletion = "restore" | "delete_all";
 
 export type PointMessage = {
   role: "user" | "assistant";
@@ -82,7 +83,7 @@ export type PointMessage = {
 
 export type PointItem = {
   point_id: string;
-  source_kind: "book" | "podcast";
+  source_kind: "book" | "podcast" | "merged";
   source_id: string;
   source_deleted: boolean;
   chapter_number: number | null;
@@ -91,10 +92,16 @@ export type PointItem = {
   source_creator: string | null;
   content: string;
   status: PointStatus;
+  merged_into: string | null;
   position: number;
   created_at: number;
   reviewed_at: number | null;
   messages: PointMessage[];
+};
+
+export type PointChanges = {
+  deleted_ids: string[];
+  updated: PointItem[];
 };
 
 export type SimilarPoint = {
@@ -104,6 +111,7 @@ export type SimilarPoint = {
 
 export type PointSource =
   | { kind: "deleted" }
+  | { kind: "merged"; points: { point_id: string; content: string }[] }
   | {
       kind: "book_chapter";
       book_id: string;
