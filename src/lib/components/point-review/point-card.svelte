@@ -13,6 +13,7 @@
   let {
     point,
     showSource,
+    showReviewActions,
     busy,
     updatingStatus,
     sending,
@@ -22,6 +23,7 @@
   }: {
     point: PointItem;
     showSource: boolean;
+    showReviewActions: boolean;
     busy: boolean;
     updatingStatus: boolean;
     sending: boolean;
@@ -63,42 +65,44 @@
     </p>
   </div>
 
-  <div class="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2 border-t border-border/60 bg-muted/20 px-6 py-3 sm:px-8">
-    <div class="flex flex-wrap items-center gap-2">
-      {#if point.status !== "useful"}
+  {#if showReviewActions}
+    <div class="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2 border-t border-border/60 bg-muted/20 px-6 py-3 sm:px-8">
+      <div class="flex flex-wrap items-center gap-2">
+        {#if point.status !== "useful"}
+          <Button
+            variant={point.status === "inbox" ? "default" : "outline"}
+            size="sm"
+            disabled={actionsDisabled}
+            onclick={() => onSetStatus("useful")}
+          >
+            <ThumbsUp data-icon="inline-start" aria-hidden="true" />
+            有用
+          </Button>
+        {/if}
         <Button
-          variant={point.status === "inbox" ? "default" : "outline"}
+          variant="ghost"
           size="sm"
-          disabled={actionsDisabled}
-          onclick={() => onSetStatus("useful")}
+          class="text-muted-foreground hover:text-destructive"
+          disabled={actionsDisabled || sending}
+          onclick={onDelete}
         >
-          <ThumbsUp data-icon="inline-start" aria-hidden="true" />
-          有用
+          <Trash2 data-icon="inline-start" aria-hidden="true" />
+          移除
+        </Button>
+      </div>
+
+      {#if point.status !== "skipped"}
+        <Button
+          variant="ghost"
+          size="sm"
+          class="text-muted-foreground hover:text-foreground"
+          disabled={actionsDisabled}
+          onclick={() => onSetStatus("skipped")}
+        >
+          <SkipForward data-icon="inline-start" aria-hidden="true" />
+          跳过
         </Button>
       {/if}
-      <Button
-        variant="ghost"
-        size="sm"
-        class="text-muted-foreground hover:text-destructive"
-        disabled={actionsDisabled || sending}
-        onclick={onDelete}
-      >
-        <Trash2 data-icon="inline-start" aria-hidden="true" />
-        移除
-      </Button>
     </div>
-
-    {#if point.status !== "skipped"}
-      <Button
-        variant="ghost"
-        size="sm"
-        class="text-muted-foreground hover:text-foreground"
-        disabled={actionsDisabled}
-        onclick={() => onSetStatus("skipped")}
-      >
-        <SkipForward data-icon="inline-start" aria-hidden="true" />
-        跳过
-      </Button>
-    {/if}
-  </div>
+  {/if}
 </article>

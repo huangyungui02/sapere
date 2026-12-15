@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
   import { tick } from "svelte";
-  import { ChevronLeft, ChevronRight, Layers } from "@lucide/svelte";
+  import { ChevronLeft, ChevronRight, ChevronUp, Layers } from "@lucide/svelte";
   import PointCard from "#lib/components/point-review/point-card.svelte";
   import PointChatInput from "#lib/components/point-review/point-chat-input.svelte";
   import PointSourcePane from "#lib/components/point-review/point-source-pane.svelte";
@@ -43,6 +43,7 @@
 
   let activeTab = $state<PointStatus>("inbox");
   let activePointId = $state<string | null>(null);
+  let frontPointId = $state<string | null>(null);
   let showSource = $state(false);
   let sourceLoading = $state(false);
   let sourceCache = $state<Record<string, PointSource>>({});
@@ -75,12 +76,15 @@
     return 0;
   });
 
-  const currentPoint = $derived(currentIndex >= 0 ? filteredPoints[currentIndex] : null);
-  const currentPointId = $derived(currentPoint?.point_id);
+  const reviewPoint = $derived(currentIndex >= 0 ? filteredPoints[currentIndex] : null);
+  const reviewPointId = $derived(reviewPoint?.point_id);
+  const currentPoint = $derived(
+    (frontPointId && points.find((point) => point.point_id === frontPointId && point.status === "useful")) || reviewPoint,
+  );
   const usefulCount = $derived(counts.useful);
   const similarPoints = $derived(
-    !showSource && currentPointId && usefulCount && isTauri()
-      ? invoke<SimilarPoint[] | null>("list_similar_points", { pointId: currentPointId })
+    reviewPointId && usefulCount && isTauri()
+      ? invoke<SimilarPoint[] | null>("list_similar_points", { pointId: reviewPointId })
       : [],
   );
   const isChattingCurrent = $derived(
@@ -101,6 +105,7 @@
     if (activeTab === status) return;
     activeTab = status;
     activePointId = null;
+    frontPointId = null;
     showSource = false;
   }
 
@@ -109,10 +114,31 @@
     const nextIndex = (currentIndex + delta + filteredPoints.length) % filteredPoints.length;
     const next = filteredPoints[nextIndex];
     activePointId = next.point_id;
+    frontPointId = null;
     scrollContainer?.scrollTo(0, 0);
     if (showSource && !sourceCache[next.point_id]) {
       void loadSource(next.point_id);
     }
+  }
+
+  function stackPreviews(matches: SimilarPoint[]) {
+    const previews = matches.flatMap((match) => {
+      const point = points.find((item) => item.point_id === match.point_id && item.status === "useful");
+      return point && point.point_id !== currentPoint?.point_id
+        ? [{ point, similarity: match.similarity }]
+        : [];
+    });
+    return reviewPoint && currentPoint?.point_id !== reviewPoint.point_id
+      ? [{ point: reviewPoint, similarity: null }, ...previews]
+      : previews;
+  }
+
+  async function showStackCard(pointId: string) {
+    frontPointId = pointId === reviewPointId ? null : pointId;
+    showSource = false;
+    await tick();
+    scrollContainer?.scrollTo(0, 0);
+    scrollContainer?.focus({ preventScroll: true });
   }
 
   async function loadSource(pointId: string) {
@@ -142,7 +168,7 @@
 
   async function setStatus(status: PointStatus) {
     const target = currentPoint;
-    if (!target || updatingStatus || busy || !isTauri()) return;
+    if (!target || target.point_id !== reviewPointId || updatingStatus || busy || !isTauri()) return;
     updatingStatus = true;
     const nextCandidate =
       filteredPoints[currentIndex + 1] ?? filteredPoints[currentIndex - 1] ?? null;
@@ -151,7 +177,7 @@
         pointId: target.point_id,
         status,
       });
-      if (status !== activeTab) {
+      if (target.point_id === reviewPointId && status !== activeTab) {
         activePointId = nextCandidate?.point_id ?? null;
         if (showSource && nextCandidate && !sourceCache[nextCandidate.point_id]) {
           void loadSource(nextCandidate.point_id);
@@ -168,7 +194,14 @@
 
   async function deleteCurrentPoint() {
     const target = currentPoint;
-    if (!target || updatingStatus || sendingPointId !== null || busy || !isTauri()) return;
+    if (
+      !target ||
+      target.point_id !== reviewPointId ||
+      updatingStatus ||
+      sendingPointId !== null ||
+      busy ||
+      !isTauri()
+    ) return;
     updatingStatus = true;
     const nextCandidate =
       filteredPoints[currentIndex + 1] ?? filteredPoints[currentIndex - 1] ?? null;
@@ -176,9 +209,11 @@
       await invoke("delete_point", { pointId: target.point_id });
       const { [target.point_id]: _, ...restCache } = sourceCache;
       sourceCache = restCache;
-      activePointId = nextCandidate?.point_id ?? null;
-      if (showSource && nextCandidate && !restCache[nextCandidate.point_id]) {
-        void loadSource(nextCandidate.point_id);
+      if (target.point_id === reviewPointId) {
+        activePointId = nextCandidate?.point_id ?? null;
+        if (showSource && nextCandidate && !restCache[nextCandidate.point_id]) {
+          void loadSource(nextCandidate.point_id);
+        }
       }
       onPointDeleted(target.point_id);
       scrollContainer?.scrollTo(0, 0);
@@ -317,7 +352,7 @@
         "grid min-h-0 flex-1 grid-cols-1 overflow-hidden lg:grid-rows-[minmax(0,1fr)]",
         showSource
           ? "grid-rows-[minmax(0,1fr)] lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]"
-          : "grid-rows-[minmax(0,1fr)_auto] lg:grid-cols-[minmax(0,1fr)_18rem] xl:grid-cols-[minmax(0,1fr)_22rem]",
+          : "grid-rows-[minmax(0,1fr)]",
       ]}
     >
       <div class={["flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden", showSource && "max-lg:hidden"]}>
@@ -333,16 +368,49 @@
               hasConversation ? "py-6 sm:py-8" : "my-auto py-8",
             ]}
           >
-            <PointCard
-              point={currentPoint}
-              {showSource}
-              {busy}
-              {updatingStatus}
-              sending={sendingPointId !== null}
-              onSetStatus={(status) => void setStatus(status)}
-              onDelete={() => void deleteCurrentPoint()}
-              onToggleSource={() => void toggleSource()}
-            />
+            <div class="isolate">
+              <div class="relative z-10">
+                <PointCard
+                  point={currentPoint}
+                  showReviewActions={currentPoint.point_id === reviewPointId}
+                  {showSource}
+                  {busy}
+                  {updatingStatus}
+                  sending={sendingPointId !== null}
+                  onSetStatus={(status) => void setStatus(status)}
+                  onDelete={() => void deleteCurrentPoint()}
+                  onToggleSource={() => void toggleSource()}
+                />
+              </div>
+
+              {#await similarPoints then matches}
+                {@const previews = stackPreviews(matches ?? [])}
+                {#if previews.length}
+                  <div role="group" aria-label="相似要点" class="flex flex-col">
+                    {#each previews as { point, similarity }, index (point.point_id)}
+                      <button
+                        type="button"
+                        class="group relative -mt-3 flex min-w-0 items-center gap-3 rounded-2xl border bg-card px-4 pt-5 pb-2.5 text-left text-card-foreground shadow-xs transition-colors hover:border-primary/40 hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50 sm:px-5"
+                        style:z-index={previews.length - index}
+                        style:margin-inline={`${(index + 1) * 0.5}rem`}
+                        disabled={updatingStatus}
+                        onclick={() => void showStackCard(point.point_id)}
+                      >
+                        <span class="min-w-0 flex-1 truncate text-sm font-medium">{point.content}</span>
+                        {#if similarity !== null}
+                          <span class="shrink-0 text-xs tabular-nums text-muted-foreground" title="余弦相似度">
+                            {similarity.toFixed(2)}
+                          </span>
+                        {/if}
+                        <ChevronUp aria-hidden="true" class="size-4 shrink-0 text-muted-foreground group-hover:text-foreground" />
+                      </button>
+                    {/each}
+                  </div>
+                {/if}
+              {:catch}
+                <p class="mt-2 px-2 text-xs text-muted-foreground">暂时无法读取相似要点。</p>
+              {/await}
+            </div>
 
             {#if hasConversation}
               <section aria-label="要点对话" class="flex flex-col gap-5 pb-2">
@@ -403,51 +471,6 @@
           loading={sourceLoading}
           onClose={() => (showSource = false)}
         />
-      {:else}
-        <aside
-          aria-labelledby="similar-points-title"
-          class="flex min-h-0 min-w-0 flex-col border-t bg-muted/20 lg:border-t-0 lg:border-l"
-        >
-          <h3 id="similar-points-title" class="shrink-0 border-b px-4 py-2.5 text-sm font-semibold lg:px-5 lg:py-3.5">
-            相似的有用要点
-          </h3>
-          <div class="min-h-0 overflow-y-auto overscroll-contain max-lg:max-h-[25dvh]">
-            {#await similarPoints}
-              <p class="flex items-center gap-2 px-4 py-3 text-sm text-muted-foreground">
-                <Spinner class="size-4" />
-                正在查找…
-              </p>
-            {:then matches}
-              {#if matches?.length}
-                <ul class="divide-y">
-                  {#each matches as match (match.point_id)}
-                    <li class="flex flex-col gap-2 px-4 py-3 lg:px-5">
-                      <p class="text-sm/6 wrap-anywhere whitespace-pre-line">{match.content}</p>
-                      <div class="flex items-start justify-between gap-2 text-xs text-muted-foreground">
-                        <span class="min-w-0 wrap-anywhere">
-                          {match.source_title}{match.source_subtitle ? ` · ${match.source_subtitle}` : ""}
-                        </span>
-                        <span class="shrink-0 tabular-nums" title="余弦相似度">
-                          {match.similarity.toFixed(2)}
-                        </span>
-                      </div>
-                    </li>
-                  {/each}
-                </ul>
-              {:else}
-                <p class="px-4 py-3 text-sm text-muted-foreground">
-                  {usefulCount === 0
-                    ? "还没有标记为有用的要点。"
-                    : matches === null
-                      ? "这条要点还没有语义向量。"
-                      : "没有找到相似的有用要点。"}
-                </p>
-              {/if}
-            {:catch}
-              <p class="px-4 py-3 text-sm text-muted-foreground">暂时无法读取相似要点。</p>
-            {/await}
-          </div>
-        </aside>
       {/if}
     </div>
   {:else}

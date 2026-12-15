@@ -17,7 +17,7 @@ use super::{Library, database_error, write_point_transaction};
 
 const CHAT_MODEL: &str = "gemini-4-hydrogen";
 const MAX_MESSAGE_CHARS: usize = 2000;
-const MIN_POINT_SIMILARITY: f64 = 0.65;
+const MIN_POINT_SIMILARITY: f64 = 0.9;
 
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -117,9 +117,6 @@ pub(crate) struct Point {
 #[surreal(crate = "surrealdb::types")]
 pub(crate) struct SimilarPoint {
     point_id: String,
-    content: String,
-    source_title: String,
-    source_subtitle: Option<String>,
     similarity: f64,
 }
 
@@ -271,11 +268,7 @@ impl Library {
             .db
             .query(
                 "SELECT * FROM (
-                     SELECT <string> record::id(id) AS point_id, content,
-                         (IF source = NONE { source_snapshot.title }
-                             ELSE IF record::tb(source) = 'chapter' { source.book.title }
-                             ELSE { source.podcast.title }) ?? '原文已被删除' AS source_title,
-                         source.title ?? source_snapshot.subtitle AS source_subtitle,
+                     SELECT <string> record::id(id) AS point_id,
                          vector::similarity::cosine(embedding, $embedding) AS similarity
                      FROM point
                      WHERE status = 'useful' AND id != $record AND embedding != NONE
@@ -856,8 +849,8 @@ mod tests {
                 for (point, mut embedding, status) in [
                     (book_point, vec![1.0, 0.0], "useful"),
                     (second_book_point, vec![1.0, 0.0], "skipped"),
-                    (podcast_point, vec![0.8, 0.6], "useful"),
-                    (other_podcast_point, vec![0.0, 1.0], "useful"),
+                    (podcast_point, vec![9.0, 19.0_f64.sqrt()], "useful"),
+                    (other_podcast_point, vec![0.89, (1.0_f64 - 0.89 * 0.89).sqrt()], "useful"),
                 ] {
                     embedding.resize(EMBEDDING_DIMENSIONS, 0.0);
                     library
@@ -878,9 +871,7 @@ mod tests {
                     .unwrap();
                 assert_eq!(matches.len(), 1);
                 assert_eq!(matches[0].point_id, podcast_point.point_id);
-                assert_eq!(matches[0].source_title, "测试节目");
-                assert_eq!(matches[0].source_subtitle.as_deref(), Some("测试单集"));
-                assert!((matches[0].similarity - 0.8).abs() < 1e-9);
+                assert!((matches[0].similarity - 0.9).abs() < 1e-9);
 
                 library
                     .update_point_status(&second_book_point.point_id, "useful")

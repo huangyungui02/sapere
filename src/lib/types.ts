@@ -99,9 +99,6 @@ export type PointItem = {
 
 export type SimilarPoint = {
   point_id: string;
-  content: string;
-  source_title: string;
-  source_subtitle: string | null;
   similarity: number;
 };
 
