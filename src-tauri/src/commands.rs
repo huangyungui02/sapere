@@ -320,3 +320,17 @@ pub(crate) async fn youtube_player_url(
     let video = library.open_youtube_video(&video_id).await?;
     player.url(&video.video_id, &app.config().identifier).await
 }
+
+#[tauri::command]
+pub(crate) async fn extract_youtube_transcript(
+    video_id: String,
+    app: tauri::AppHandle,
+    library: State<'_, Library>,
+) -> Result<crate::youtube::YoutubeVideo, String> {
+    let video = library.open_youtube_video(&video_id).await?;
+    if video.transcript.as_ref().is_some_and(|segments| !segments.is_empty()) {
+        return Ok(video);
+    }
+    let transcript = crate::youtube::read_transcript(&app, &video_id).await?;
+    library.save_youtube_transcript(&video_id, transcript).await
+}

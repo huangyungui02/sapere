@@ -1,4 +1,5 @@
 mod player;
+mod transcript;
 
 use std::time::Duration;
 
@@ -8,7 +9,10 @@ use serde::Serialize;
 use serde_json::Value;
 use surrealdb::types::SurrealValue;
 
+use crate::podcast::TranscriptSegment;
+
 pub(crate) use player::YoutubePlayer;
+pub(crate) use transcript::read_transcript;
 
 const HOST: &str = "www.youtube.com";
 const MAX_PAGE_BYTES: usize = 8 * 1024 * 1024;
@@ -20,6 +24,7 @@ pub(crate) struct YoutubeVideo {
     pub(crate) title: String,
     channel: String,
     description: String,
+    pub(crate) transcript: Option<Vec<TranscriptSegment>>,
 }
 
 pub(crate) fn is_video_id(id: &str) -> bool {
@@ -151,6 +156,7 @@ fn parse_video(id: String, page: &str) -> Result<YoutubeVideo, String> {
         title,
         channel,
         description,
+        transcript: None,
     })
 }
 

@@ -105,6 +105,13 @@
     return url;
   }
 
+  async function extractYoutubeTranscript(videoId: string) {
+    await run("正在读取 YouTube 文字稿…", async () => {
+      const updated = await invoke<YoutubeVideo>("extract_youtube_transcript", { videoId });
+      if (video?.video_id === videoId) video = updated;
+    });
+  }
+
   async function refreshPoints() {
     points = await invoke<PointItem[]>("list_points");
   }
@@ -540,6 +547,7 @@
               {video}
               busy={!!pending}
               onPlay={loadYoutubePlayer}
+              onExtractTranscript={extractYoutubeTranscript}
             />
           {/key}
         {:else if podcast}

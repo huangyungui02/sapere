@@ -47,6 +47,7 @@ pub fn run() {
             commands::open_youtube_video,
             commands::delete_youtube_video,
             commands::youtube_player_url,
+            commands::extract_youtube_transcript,
             commands::open_podcast,
             commands::open_episode,
             commands::extract_podcast,

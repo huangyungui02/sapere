@@ -149,4 +149,5 @@ export type YoutubeVideo = {
   title: string;
   channel: string;
   description: string;
+  transcript: TranscriptSegment[] | null;
 };
