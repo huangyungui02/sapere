@@ -143,3 +143,10 @@ export type GeminiModelInfo = {
 export type PointChatDelta = {
   delta: string;
 };
+
+export type YoutubeVideo = {
+  video_id: string;
+  title: string;
+  channel: string;
+  description: string;
+};

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
   import { onMount } from "svelte";
-  import AddPodcastDialog from "#lib/components/add-podcast-dialog.svelte";
+  import AddLinkDialog from "#lib/components/add-link-dialog.svelte";
   import BookReader from "#lib/components/book-reader.svelte";
   import DeleteConfirmDialog, {
     type DeleteTarget,
@@ -13,6 +13,7 @@
   import ReaderSidebar from "#lib/components/reader-sidebar.svelte";
   import SettingsDialog from "#lib/components/settings-dialog.svelte";
   import StatusToast from "#lib/components/status-toast.svelte";
+  import YoutubeVideoDetail from "#lib/components/youtube-video.svelte";
   import type {
     Book,
     BookPreview,
@@ -25,26 +26,30 @@
     PointItem,
     PointRetention,
     SettingsView,
+    YoutubeVideo,
   } from "#lib/types.js";
 
   let books = $state.raw<Book[]>([]);
   let podcasts = $state.raw<PodcastMetadata[]>([]);
+  let videos = $state.raw<YoutubeVideo[]>([]);
   let points = $state.raw<PointItem[]>([]);
   let settings = $state.raw<SettingsView | null>(null);
   let geminiModels = $state.raw<GeminiModelInfo[]>([]);
   let preview = $state.raw<BookPreview | null>(null);
   let podcast = $state.raw<PodcastItem | null>(null);
+  let video = $state.raw<YoutubeVideo | null>(null);
   let reviewMode = $state(false);
   let pointMergeOpen = $state(false);
   let selectedChapter = $state<number | null>(null);
   let pending = $state<string | null>(null);
   let notice = $state("");
-  let podcastDialogOpen = $state(false);
+  let linkDialogOpen = $state(false);
+  let linkSource = $state<"podcast" | "youtube">("podcast");
   let settingsDialogOpen = $state(false);
   let deleteTarget = $state<DeleteTarget | null>(null);
   let epubPicker: HTMLInputElement;
 
-  const inDetailView = $derived(Boolean(reviewMode || preview || podcast));
+  const inDetailView = $derived(Boolean(reviewMode || preview || podcast || video));
   const inboxPointCount = $derived(
     points.reduce((count, item) => count + (item.status === "inbox" && !item.merged_into ? 1 : 0), 0),
   );
@@ -52,7 +57,7 @@
   onMount(() => {
     if (isTauri()) {
       void run("正在打开资料库…", async () => {
-        await Promise.all([refreshBooks(), refreshPodcasts(), refreshPoints(), refreshSettings()]);
+        await Promise.all([refreshBooks(), refreshPodcasts(), refreshVideos(), refreshPoints(), refreshSettings()]);
       });
       void refreshGeminiModels();
     }
@@ -64,6 +69,40 @@
 
   async function refreshPodcasts() {
     podcasts = await invoke<PodcastMetadata[]>("list_podcasts");
+  }
+
+  async function refreshVideos() {
+    videos = await invoke<YoutubeVideo[]>("list_youtube_videos");
+  }
+
+  function openLinkDialog(source: "podcast" | "youtube") {
+    linkSource = source;
+    linkDialogOpen = true;
+  }
+
+  async function loadYoutube(source: { url: string } | { videoId: string }) {
+    if (!isTauri()) {
+      notice = "请在 Sapere 桌面应用中添加 YouTube 视频。";
+      return;
+    }
+    const importing = "url" in source;
+    await run(importing ? "正在读取 YouTube 视频…" : "正在打开视频…", async () => {
+      const loaded = await invoke<YoutubeVideo>(
+        importing ? "import_youtube_video" : "open_youtube_video",
+        source,
+      );
+      goHome();
+      video = loaded;
+      if (importing) await refreshVideos();
+    });
+  }
+
+  async function loadYoutubePlayer(videoId: string) {
+    let url: string | null = null;
+    await run("正在加载 YouTube 播放器…", async () => {
+      url = await invoke<string>("youtube_player_url", { videoId });
+    });
+    return url;
   }
 
   async function refreshPoints() {
@@ -160,12 +199,14 @@
     reviewMode = false;
     preview = null;
     podcast = null;
+    video = null;
     selectedChapter = null;
   }
 
   function showPodcast(episode: PodcastItem) {
     reviewMode = false;
     podcast = episode;
+    video = null;
     preview = null;
     selectedChapter = null;
   }
@@ -266,6 +307,7 @@
   function showBook(book: BookPreview) {
     reviewMode = false;
     podcast = null;
+    video = null;
     preview = book;
     selectedChapter =
       book.summary || book.chapters.some((item) => item.analysis?.points.length) ? null : 0;
@@ -289,6 +331,12 @@
         await invoke("delete_book", { bookId: target.id, pointRetention });
         if (preview?.book_id === target.id) preview = null;
         await Promise.all([refreshBooks(), refreshPoints()]);
+      });
+    } else if (target.kind === "youtube") {
+      await run("正在删除 YouTube 视频…", async () => {
+        await invoke("delete_youtube_video", { videoId: target.id });
+        if (video?.video_id === target.id) goHome();
+        await refreshVideos();
       });
     } else if (target.kind === "podcast") {
       await run("正在删除播客节目…", async () => {
@@ -413,18 +461,23 @@
     <LibraryHome
       {books}
       {podcasts}
+      {videos}
       {inboxPointCount}
       {settings}
       busy={!!pending}
       onImportEpub={triggerImportEpub}
-      onAddPodcast={() => (podcastDialogOpen = true)}
+      onAddPodcast={() => openLinkDialog("podcast")}
+      onAddYoutube={() => openLinkDialog("youtube")}
       onOpenSettings={() => (settingsDialogOpen = true)}
       onSelectReview={openReview}
       onSelectBook={(bookId) => void openBook(bookId)}
       onSelectPodcast={(podcastId) => void loadPodcast({ podcastId })}
+      onSelectYoutube={(videoId) => void loadYoutube({ videoId })}
       onDeleteBook={(book) => (deleteTarget = { kind: "book", id: book.book_id, title: book.title })}
       onDeletePodcast={(show) =>
         (deleteTarget = { kind: "podcast", id: show.podcast_id, title: show.title })}
+      onDeleteYoutube={(item) =>
+        (deleteTarget = { kind: "youtube", id: item.video_id, title: item.title })}
     />
   {:else}
     <div class="grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] md:grid-cols-[15rem_minmax(0,1fr)] xl:grid-cols-[16rem_minmax(0,1fr)]">
@@ -481,6 +534,14 @@
               onAnalyze={(book) => void analyzeChapters(book)}
             />
           {/key}
+        {:else if video}
+          {#key video.video_id}
+            <YoutubeVideoDetail
+              {video}
+              busy={!!pending}
+              onPlay={loadYoutubePlayer}
+            />
+          {/key}
         {:else if podcast}
           {#key podcast.episode_id}
             <PodcastEpisode
@@ -495,10 +556,11 @@
   {/if}
 </main>
 
-<AddPodcastDialog
-  bind:open={podcastDialogOpen}
+<AddLinkDialog
+  bind:open={linkDialogOpen}
+  source={linkSource}
   busy={!!pending}
-  onSubmit={(url) => loadPodcast({ url })}
+  onSubmit={(url) => (linkSource === "youtube" ? loadYoutube({ url }) : loadPodcast({ url }))}
 />
 
 <SettingsDialog

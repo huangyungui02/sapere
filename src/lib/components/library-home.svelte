@@ -1,38 +1,46 @@
 <script lang="ts">
   import { convertFileSrc } from "@tauri-apps/api/core";
-  import { BookOpenText, Layers, Plus, Podcast, Settings, Trash2 } from "@lucide/svelte";
+  import { BookOpenText, Layers, Plus, Podcast, Settings, Trash2, Video } from "@lucide/svelte";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as ContextMenu from "#lib/components/ui/context-menu/index.js";
-  import type { Book, PodcastMetadata, SettingsView } from "#lib/types.js";
+  import type { Book, PodcastMetadata, SettingsView, YoutubeVideo } from "#lib/types.js";
 
   let {
     books,
     podcasts,
+    videos,
     inboxPointCount,
     settings,
     busy,
     onImportEpub,
     onAddPodcast,
+    onAddYoutube,
     onOpenSettings,
     onSelectReview,
     onSelectBook,
     onSelectPodcast,
+    onSelectYoutube,
     onDeleteBook,
     onDeletePodcast,
+    onDeleteYoutube,
   }: {
     books: Book[];
     podcasts: PodcastMetadata[];
+    videos: YoutubeVideo[];
     inboxPointCount: number;
     settings: SettingsView | null;
     busy: boolean;
     onImportEpub: () => void;
     onAddPodcast: () => void;
+    onAddYoutube: () => void;
     onOpenSettings: () => void;
     onSelectReview: () => void;
     onSelectBook: (bookId: string) => void;
     onSelectPodcast: (podcastId: string) => void;
+    onSelectYoutube: (videoId: string) => void;
     onDeleteBook: (book: Book) => void;
     onDeletePodcast: (podcast: PodcastMetadata) => void;
+    onDeleteYoutube: (video: YoutubeVideo) => void;
   } = $props();
 
   let failedCovers = $state<Record<string, true>>({});
@@ -45,6 +53,7 @@
     const parts: string[] = [];
     if (books.length) parts.push(`${books.length} 本书`);
     if (podcasts.length) parts.push(`${podcasts.length} 档播客`);
+    if (videos.length) parts.push(`${videos.length} 部视频`);
     return parts.join(" · ");
   });
 
@@ -84,6 +93,10 @@
             <Podcast data-icon="inline-start" aria-hidden="true" />
             添加播客
           </Button>
+          <Button variant="outline" size="sm" disabled={busy} onclick={onAddYoutube}>
+            <Video data-icon="inline-start" aria-hidden="true" />
+            添加 YouTube
+          </Button>
           <Button
             variant="ghost"
             size="icon-sm"
@@ -96,7 +109,7 @@
         </div>
       </header>
 
-      {#if !books.length && !podcasts.length}
+      {#if !books.length && !podcasts.length && !videos.length}
         <div class="grid flex-1 place-items-center py-16 text-center">
           <div class="flex max-w-sm flex-col items-center">
             <span class="mb-4 grid size-12 place-items-center rounded-xl border bg-muted/50 text-muted-foreground">
@@ -104,7 +117,7 @@
             </span>
             <h2 class="text-lg font-semibold">资料库为空</h2>
             <p class="mt-1.5 text-sm text-muted-foreground">
-              导入 EPUB 电子书或添加小宇宙播客，开始沉淀你的阅读与思考。
+              导入 EPUB 电子书、小宇宙播客或 YouTube 视频。
             </p>
             <div class="mt-6 flex flex-wrap items-center justify-center gap-2.5">
               <Button size="sm" disabled={busy} onclick={onImportEpub}>
@@ -115,6 +128,10 @@
                 <Podcast data-icon="inline-start" aria-hidden="true" />
                 添加播客
               </Button>
+              <Button variant="outline" size="sm" disabled={busy} onclick={onAddYoutube}>
+                <Video data-icon="inline-start" aria-hidden="true" />
+                添加 YouTube
+              </Button>
             </div>
           </div>
         </div>
@@ -122,7 +139,7 @@
         <div class="flex flex-col gap-10 pb-8">
           {#if books.length}
             <section aria-labelledby="shelf-books-title" class="flex flex-col gap-4">
-              {#if podcasts.length}
+              {#if podcasts.length || videos.length}
                 <div class="flex items-baseline justify-between">
                   <h2 id="shelf-books-title" class="text-sm font-semibold text-foreground">书籍</h2>
                   <span class="text-xs tabular-nums text-muted-foreground">{books.length} 本</span>
@@ -259,6 +276,63 @@
                         >
                           <Trash2 aria-hidden="true" />
                           删除节目
+                        </ContextMenu.Item>
+                      </ContextMenu.Content>
+                    </ContextMenu.Root>
+                  </li>
+                {/each}
+              </ul>
+            </section>
+          {/if}
+
+          {#if videos.length}
+            <section aria-labelledby="shelf-videos-title" class="flex flex-col gap-4">
+              <div class="flex items-baseline justify-between">
+                <h2 id="shelf-videos-title" class="text-sm font-semibold">YouTube 视频</h2>
+                <span class="text-xs tabular-nums text-muted-foreground">{videos.length} 部</span>
+              </div>
+
+              <ul class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {#each videos as video (video.video_id)}
+                  <li>
+                    <ContextMenu.Root>
+                      <ContextMenu.Trigger class="block w-full">
+                        <button
+                          type="button"
+                          disabled={busy}
+                          title={video.title}
+                          onclick={() => onSelectYoutube(video.video_id)}
+                          class="flex w-full items-center gap-3.5 rounded-xl border border-border/80 bg-card p-3 text-left transition-colors hover:bg-accent/50 focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50"
+                        >
+                          <div class="grid aspect-video w-24 shrink-0 place-items-center overflow-hidden rounded-lg border border-border/60 bg-muted/60 text-muted-foreground">
+                            {#if !failedCovers[video.video_id]}
+                              <img
+                                src={`https://i.ytimg.com/vi/${video.video_id}/mqdefault.jpg`}
+                                alt=""
+                                loading="lazy"
+                                class="size-full object-cover"
+                                onerror={() => markCoverFailed(video.video_id)}
+                              />
+                            {:else}
+                              <Video size={20} aria-hidden="true" />
+                            {/if}
+                          </div>
+                          <div class="min-w-0 flex-1">
+                            <p class="line-clamp-2 text-sm font-medium leading-snug wrap-anywhere">
+                              {video.title}
+                            </p>
+                            <p class="mt-1 truncate text-xs text-muted-foreground">{video.channel}</p>
+                          </div>
+                        </button>
+                      </ContextMenu.Trigger>
+                      <ContextMenu.Content>
+                        <ContextMenu.Item
+                          variant="destructive"
+                          disabled={busy}
+                          onSelect={() => onDeleteYoutube(video)}
+                        >
+                          <Trash2 aria-hidden="true" />
+                          删除视频
                         </ContextMenu.Item>
                       </ContextMenu.Content>
                     </ContextMenu.Root>

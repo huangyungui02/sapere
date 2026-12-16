@@ -2,6 +2,7 @@ mod books;
 mod podcasts;
 mod points;
 mod settings;
+mod youtube;
 
 use std::{
     collections::HashMap,
@@ -37,6 +38,7 @@ pub struct Library {
     pub(super) analysis_locks: Mutex<HashMap<(String, Option<u32>), Weak<Mutex<()>>>>,
     pub(super) point_chat_locks: Mutex<HashMap<String, Weak<Mutex<()>>>>,
     pub(super) podcast_import: Mutex<()>,
+    youtube_import: Mutex<()>,
 }
 
 impl Library {
@@ -71,6 +73,7 @@ impl Library {
              DEFINE TABLE IF NOT EXISTS chapter;
              DEFINE TABLE IF NOT EXISTS podcast;
              DEFINE TABLE IF NOT EXISTS episode;
+             DEFINE TABLE IF NOT EXISTS youtube_video;
              DEFINE TABLE IF NOT EXISTS point;
              DEFINE TABLE IF NOT EXISTS setting;
              DEFINE FIELD IF NOT EXISTS book ON chapter TYPE record<book>;
@@ -95,6 +98,7 @@ impl Library {
             analysis_locks: Mutex::new(HashMap::new()),
             point_chat_locks: Mutex::new(HashMap::new()),
             podcast_import: Mutex::new(()),
+            youtube_import: Mutex::new(()),
         })
     }
 

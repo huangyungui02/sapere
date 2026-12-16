@@ -3,6 +3,7 @@ mod database;
 mod epub;
 mod podcast;
 mod providers;
+mod youtube;
 
 use database::Library;
 use tauri::Manager;
@@ -20,6 +21,7 @@ pub fn run() {
     let runtime = application_runtime().expect("error starting the Sapere runtime");
     tauri::async_runtime::set(runtime.handle().clone());
     tauri::Builder::default()
+        .manage(youtube::YoutubePlayer::default())
         .setup(|app| {
             let dev = tauri::is_dev();
             let path = if dev {
@@ -40,6 +42,11 @@ pub fn run() {
             commands::save_gemini_api_key,
             commands::import_podcast,
             commands::list_podcasts,
+            commands::import_youtube_video,
+            commands::list_youtube_videos,
+            commands::open_youtube_video,
+            commands::delete_youtube_video,
+            commands::youtube_player_url,
             commands::open_podcast,
             commands::open_episode,
             commands::extract_podcast,

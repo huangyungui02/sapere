@@ -5,22 +5,25 @@
 
   let {
     open = $bindable(false),
+    source,
     busy,
     onSubmit,
   }: {
     open: boolean;
+    source: "podcast" | "youtube";
     busy: boolean;
     onSubmit: (url: string) => Promise<void>;
   } = $props();
 
-  let podcastUrl = $state("");
+  let inputUrl = $state("");
+  const youtube = $derived(source === "youtube");
 
   async function handleSubmit(event: SubmitEvent) {
     event.preventDefault();
-    const url = podcastUrl.trim();
+    const url = inputUrl.trim();
     if (!url || busy) return;
     open = false;
-    podcastUrl = "";
+    inputUrl = "";
     await onSubmit(url);
   }
 </script>
@@ -28,20 +31,22 @@
 <Dialog.Root bind:open>
   <Dialog.Content class="sm:max-w-md">
     <Dialog.Header>
-      <Dialog.Title>添加小宇宙播客</Dialog.Title>
+      <Dialog.Title>{youtube ? "添加 YouTube 视频" : "添加小宇宙播客"}</Dialog.Title>
       <Dialog.Description>
-        粘贴公开单集链接，导入后可直接在线播放，需要时再点击转录生成逐字稿。
+        {youtube
+          ? "粘贴 YouTube 视频链接，导入后即可在 Sapere 里在线播放。"
+          : "粘贴公开单集链接，导入后可直接在线播放，需要时再点击转录生成逐字稿。"}
       </Dialog.Description>
     </Dialog.Header>
 
     <form onsubmit={handleSubmit} class="flex flex-col gap-4">
       <div class="flex flex-col gap-2">
-        <label for="podcast-link" class="text-sm font-medium">单集链接</label>
+        <label for="media-link" class="text-sm font-medium">{youtube ? "视频链接" : "单集链接"}</label>
         <Input
-          id="podcast-link"
+          id="media-link"
           type="url"
-          placeholder="https://www.xiaoyuzhoufm.com/episode/…"
-          bind:value={podcastUrl}
+          placeholder={youtube ? "https://www.youtube.com/watch?v=…" : "https://www.xiaoyuzhoufm.com/episode/…"}
+          bind:value={inputUrl}
           disabled={busy}
           required
         />
@@ -49,7 +54,7 @@
 
       <Dialog.Footer>
         <Button type="button" variant="outline" onclick={() => (open = false)}>取消</Button>
-        <Button type="submit" disabled={busy || !podcastUrl.trim()}>添加到书库</Button>
+        <Button type="submit" disabled={busy || !inputUrl.trim()}>添加到书库</Button>
       </Dialog.Footer>
     </form>
   </Dialog.Content>

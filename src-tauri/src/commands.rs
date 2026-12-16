@@ -278,3 +278,45 @@ fn read_epub_request(request: Request<'_>) -> Result<(Vec<u8>, String), String> 
     };
     Ok((bytes, filename))
 }
+
+#[tauri::command]
+pub(crate) async fn list_youtube_videos(
+    library: State<'_, Library>,
+) -> Result<Vec<crate::youtube::YoutubeVideo>, String> {
+    library.list_youtube_videos().await
+}
+
+#[tauri::command]
+pub(crate) async fn import_youtube_video(
+    url: String,
+    library: State<'_, Library>,
+) -> Result<crate::youtube::YoutubeVideo, String> {
+    library.import_youtube_video(&url).await
+}
+
+#[tauri::command]
+pub(crate) async fn open_youtube_video(
+    video_id: String,
+    library: State<'_, Library>,
+) -> Result<crate::youtube::YoutubeVideo, String> {
+    library.open_youtube_video(&video_id).await
+}
+
+#[tauri::command]
+pub(crate) async fn delete_youtube_video(
+    video_id: String,
+    library: State<'_, Library>,
+) -> Result<(), String> {
+    library.delete_youtube_video(&video_id).await
+}
+
+#[tauri::command]
+pub(crate) async fn youtube_player_url(
+    video_id: String,
+    app: tauri::AppHandle,
+    library: State<'_, Library>,
+    player: State<'_, crate::youtube::YoutubePlayer>,
+) -> Result<String, String> {
+    let video = library.open_youtube_video(&video_id).await?;
+    player.url(&video.video_id, &app.config().identifier).await
+}
