@@ -3,8 +3,8 @@
   import { tick } from "svelte";
   import DeleteMergedPointDialog from "#lib/features/point-review/delete-merged-point-dialog.svelte";
   import PointCard from "#lib/features/point-review/point-card.svelte";
-  import PointChatInput from "#lib/features/point-review/point-chat-input.svelte";
-  import PointConversation from "#lib/features/point-review/point-conversation.svelte";
+  import ChatInput from "#lib/components/chat-input.svelte";
+  import ChatConversation from "#lib/components/chat-conversation.svelte";
   import PointMergePane from "#lib/features/point-review/point-merge-pane.svelte";
   import PointReviewEmpty from "#lib/features/point-review/point-review-empty.svelte";
   import PointReviewHeader from "#lib/features/point-review/point-review-header.svelte";
@@ -405,7 +405,7 @@
             </div>
 
             {#if hasConversation}
-              <PointConversation
+              <ChatConversation
                 messages={currentPoint.messages}
                 streaming={isChattingCurrent}
                 {pendingUserMessage}
@@ -416,7 +416,7 @@
         </div>
 
         <div class={mergePointIds ? "hidden" : "contents"}>
-          <PointChatInput
+          <ChatInput
             {models}
             showQuickPrompts={!hasConversation}
             sending={sendingPointId !== null}

@@ -151,3 +151,8 @@ export type YoutubeVideo = {
   description: string;
   transcript: TranscriptSegment[] | null;
 };
+
+export type ContentChatSource =
+  | { kind: "chapter"; book_id: string; number: number }
+  | { kind: "podcast"; episode_id: string }
+  | { kind: "video"; video_id: string };

@@ -157,6 +157,7 @@
           {#key workspace.preview.book_id}
             <BookReader
               book={workspace.preview}
+              models={workspace.geminiModels}
               bind:selected={workspace.selectedChapter}
               busy={workspace.busy}
               onAnalyze={(book) => void workspace.analyzeChapters(book)}
@@ -166,6 +167,7 @@
           {#key workspace.video.video_id}
             <YoutubeVideoDetail
               video={workspace.video}
+              models={workspace.geminiModels}
               busy={workspace.busy}
               onPlay={(videoId) => workspace.loadYoutubePlayer(videoId)}
               onExtractTranscript={(videoId) => workspace.extractYoutubeTranscript(videoId)}
@@ -175,8 +177,10 @@
           {#key workspace.podcast.episode_id}
             <PodcastEpisode
               episode={workspace.podcast}
+              models={workspace.geminiModels}
               loading={workspace.busy}
               onExtract={() => workspace.podcast && void workspace.extractPodcast(workspace.podcast)}
+              onExtractTranscript={() => workspace.podcast && void workspace.extractPodcast(workspace.podcast, true)}
             />
           {/key}
         {/if}

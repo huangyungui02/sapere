@@ -27,19 +27,22 @@
 
   let {
     models,
+    draft = $bindable(""),
+    placeholder = "围绕这条要点和原文继续提问…",
     showQuickPrompts,
     sending,
     busy,
     onSend,
   }: {
     models: GeminiModelInfo[];
+    draft?: string;
+    placeholder?: string;
     showQuickPrompts: boolean;
     sending: boolean;
     busy: boolean;
     onSend: (text: string, model: string | null, thinking: ThinkingLevel | null) => void;
   } = $props();
 
-  let draft = $state("");
   let selectedModelId = $state("gemini-4-hydrogen");
   let selectedThinking = $state<ThinkingLevel | "">("low");
 
@@ -143,8 +146,9 @@
         <InputGroup.Textarea
           bind:value={draft}
           placeholder={hasModel
-            ? "围绕这条要点和原文继续提问…"
+            ? placeholder
             : "暂无可用模型，请检查网络或设置中的 Gemini API Key"}
+          aria-label="输入问题"
           rows={1}
           disabled={inputDisabled}
           class="min-h-10 max-h-36 px-3.5 pt-2.5 pb-1 text-sm"

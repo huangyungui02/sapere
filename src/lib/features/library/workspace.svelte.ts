@@ -157,8 +157,8 @@ export class LibraryWorkspace {
     });
   }
 
-  async extractPodcast(episode: PodcastItem) {
-    await this.run("正在准备提取要点…", async () => {
+  async extractPodcast(episode: PodcastItem, transcriptOnly = false) {
+    await this.run(transcriptOnly ? "正在准备提取文字稿…" : "正在准备提取要点…", async () => {
       const progress = new Channel<PodcastExtractProgress>((update) => {
         if (update.stage === "downloading") {
           const downloaded = (update.bytes / 1_000_000).toFixed(1);
@@ -178,9 +178,10 @@ export class LibraryWorkspace {
         const updated = await invoke<PodcastItem>("extract_podcast", {
           episodeId: episode.episode_id,
           progress,
+          transcriptOnly,
         });
         this.showPodcast(updated);
-        await this.refreshPoints();
+        if (!transcriptOnly) await this.refreshPoints();
       } catch (error) {
         const refreshed = await invoke<PodcastItem>("open_episode", {
           episodeId: episode.episode_id,

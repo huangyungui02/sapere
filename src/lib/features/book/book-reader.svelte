@@ -1,24 +1,31 @@
 <script lang="ts">
   import { Sparkles } from "@lucide/svelte";
   import { Button } from "#lib/components/ui/button/index.js";
+  import ReaderPanel from "#lib/features/content-chat/reader-panel.svelte";
+  import ReaderPanelToggle from "#lib/features/content-chat/reader-panel-toggle.svelte";
   import { renderMarkdown } from "#lib/markdown.js";
-  import type { BookPreview } from "#lib/types.js";
+  import type { BookPreview, GeminiModelInfo } from "#lib/types.js";
 
   let {
     book,
+    models,
     selected = $bindable<number | null>(null),
     busy,
     onAnalyze,
   }: {
     book: BookPreview;
+    models: GeminiModelInfo[];
     selected: number | null;
     busy: boolean;
     onAnalyze: (book: BookPreview) => void;
   } = $props();
 
+  let panelExpanded = $state(true);
   let reader = $state<HTMLElement>();
+  let readerLayout = $state<HTMLDivElement>();
 
   const chapter = $derived(selected === null ? undefined : book.chapters[selected]);
+  const showPanel = $derived(Boolean(chapter && panelExpanded));
   const analyzedCount = $derived(book.chapters.filter((item) => item.analysis).length);
   const hasSummaries = $derived(
     book.chapters.some((item) => item.analysis?.summary),
@@ -57,11 +64,13 @@
   $effect(() => {
     void selected;
     reader?.scrollTo(0, 0);
+    readerLayout?.scrollTo(0, 0);
   });
 
   function selectChapter(index: number | null) {
     selected = index;
     reader?.scrollTo(0, 0);
+    readerLayout?.scrollTo(0, 0);
   }
 </script>
 
@@ -87,8 +96,8 @@
           {/if}
         </div>
       </div>
-      {#if analyzedCount < book.chapters.length || canSummarize}
-        <div class="flex flex-wrap items-center gap-1.5">
+      <div class="flex flex-wrap items-center gap-1.5">
+        {#if analyzedCount < book.chapters.length || canSummarize}
           <Button
             variant="outline"
             size="sm"
@@ -98,80 +107,110 @@
             <Sparkles data-icon="inline-start" aria-hidden="true" />
             {canSummarize ? "生成简介" : analyzedCount ? "继续提炼" : "提炼章节"}
           </Button>
-        </div>
-      {/if}
+        {/if}
+        {#if chapter}
+          <ReaderPanelToggle
+            panelId="chapter-reader-panel"
+            expanded={panelExpanded}
+            onToggle={() => (panelExpanded = !panelExpanded)}
+          />
+        {/if}
+      </div>
     </div>
   </div>
 
-  <!-- svelte-ignore a11y_no_noninteractive_tabindex (The independent reader must be keyboard-scrollable.) -->
-  <section
-    bind:this={reader}
-    aria-labelledby="chapter-title"
-    tabindex="0"
-    class="min-h-0 flex-1 overflow-auto overscroll-contain outline-none [overflow-anchor:none] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+  <div
+    bind:this={readerLayout}
+    class={[
+      "min-h-0 flex-1",
+      showPanel
+        ? "grid grid-cols-1 overflow-y-auto lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:overflow-hidden"
+        : "flex flex-col overflow-hidden",
+    ]}
   >
-    <div class="mx-auto max-w-3xl px-5 pt-7 pb-12 sm:px-10 sm:pt-10">
-      <h3
-        id="chapter-title"
-        class={hideChapterHeading
-          ? "sr-only"
-          : "mb-6 wrap-anywhere text-2xl font-semibold tracking-tight sm:text-3xl"}
-      >
-        {chapter?.title ?? "全书概览"}
-      </h3>
-      {#if chapter}
-        {#if chapter.analysis?.points.length}
-          <aside class="mb-7 rounded-xl border bg-muted/40 px-4 py-4 sm:px-5" aria-labelledby="chapter-points-title">
-            <h4 id="chapter-points-title" class="mb-2 flex items-center gap-2 text-sm font-semibold">
-              <Sparkles size={15} class="text-muted-foreground" aria-hidden="true" />
-              核心要点
-            </h4>
-            {@render pointList(chapter.analysis.points, "gap-2 text-sm leading-relaxed")}
-          </aside>
-        {/if}
-        {#if chapter.analysis?.summary}
-          <details class="mb-7 rounded-lg border px-4 py-3 text-sm">
-            <summary class="cursor-pointer font-medium">章节摘要</summary>
-            <p class="mt-3 leading-relaxed wrap-anywhere">{chapter.analysis.summary}</p>
-          </details>
-        {/if}
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex (The independent reader must be keyboard-scrollable.) -->
+    <section
+      bind:this={reader}
+      aria-labelledby="chapter-title"
+      tabindex="0"
+      class={[
+        "min-h-0 min-w-0 overscroll-contain outline-none [overflow-anchor:none] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
+        showPanel ? "lg:overflow-auto" : "flex-1 overflow-auto",
+      ]}
+    >
+      <div class="mx-auto max-w-3xl px-5 pt-7 pb-12 sm:px-10 sm:pt-10">
+        <h3
+          id="chapter-title"
+          class={hideChapterHeading
+            ? "sr-only"
+            : "mb-6 wrap-anywhere text-2xl font-semibold tracking-tight sm:text-3xl"}
+        >
+          {chapter?.title ?? "全书概览"}
+        </h3>
+        {#if chapter}
+          {#if chapter.analysis?.points.length}
+            <aside class="mb-7 rounded-xl border bg-muted/40 px-4 py-4 sm:px-5" aria-labelledby="chapter-points-title">
+              <h4 id="chapter-points-title" class="mb-2 flex items-center gap-2 text-sm font-semibold">
+                <Sparkles size={15} class="text-muted-foreground" aria-hidden="true" />
+                核心要点
+              </h4>
+              {@render pointList(chapter.analysis.points, "gap-2 text-sm leading-relaxed")}
+            </aside>
+          {/if}
+          {#if chapter.analysis?.summary}
+            <details class="mb-7 rounded-lg border px-4 py-3 text-sm">
+              <summary class="cursor-pointer font-medium">章节摘要</summary>
+              <p class="mt-3 leading-relaxed wrap-anywhere">{chapter.analysis.summary}</p>
+            </details>
+          {/if}
 
-        <article class="typeset wrap-anywhere text-[0.9375rem] sm:text-base">
-          <!-- eslint-disable-next-line svelte/no-at-html-tags -->
-          {@html renderedHtml}
-        </article>
-      {:else}
-        {#if book.summary}
-          <section class="mb-8 border-b pb-7" aria-labelledby="book-summary-title">
-            <h4 id="book-summary-title" class="mb-3 text-lg font-semibold">简介</h4>
-            <p class="wrap-anywhere whitespace-pre-line text-base/7 sm:text-lg/8">{book.summary}</p>
-          </section>
-        {/if}
-        <h4 class="mb-4 text-lg font-semibold">全书要点</h4>
-        <div class="flex flex-col gap-6">
-          {#each pointGroups as group (group.number)}
-            <section class="flex flex-col gap-3 border-b pb-5 last:border-b-0" aria-labelledby={`points-${group.number}`}>
-              <h5 id={`points-${group.number}`}>
-                <Button
-                  variant="link"
-                  class="h-auto max-w-full justify-start px-0 text-left wrap-anywhere whitespace-normal"
-                  onclick={() => {
-                    selectChapter(group.index);
-                    reader?.focus({ preventScroll: true });
-                  }}
-                >
-                  <span class="text-base/6 font-semibold sm:text-lg/7">{group.title}</span>
-                </Button>
-              </h5>
-              {@render pointList(group.points, "gap-3 text-base/7 sm:text-lg/8")}
+          <article class="typeset wrap-anywhere text-[0.9375rem] sm:text-base">
+            <!-- eslint-disable-next-line svelte/no-at-html-tags -->
+            {@html renderedHtml}
+          </article>
+        {:else}
+          {#if book.summary}
+            <section class="mb-8 border-b pb-7" aria-labelledby="book-summary-title">
+              <h4 id="book-summary-title" class="mb-3 text-lg font-semibold">简介</h4>
+              <p class="wrap-anywhere whitespace-pre-line text-base/7 sm:text-lg/8">{book.summary}</p>
             </section>
-          {:else}
-            <p class="text-sm text-muted-foreground">
-              {analyzedCount === book.chapters.length ? "这本书没有提炼出要点。" : "已提炼的要点会显示在这里。"}
-            </p>
-          {/each}
-        </div>
-      {/if}
-    </div>
-  </section>
+          {/if}
+          <h4 class="mb-4 text-lg font-semibold">全书要点</h4>
+          <div class="flex flex-col gap-6">
+            {#each pointGroups as group (group.number)}
+              <section class="flex flex-col gap-3 border-b pb-5 last:border-b-0" aria-labelledby={`points-${group.number}`}>
+                <h5 id={`points-${group.number}`}>
+                  <Button
+                    variant="link"
+                    class="h-auto max-w-full justify-start px-0 text-left wrap-anywhere whitespace-normal"
+                    onclick={() => {
+                      selectChapter(group.index);
+                      reader?.focus({ preventScroll: true });
+                    }}
+                  >
+                    <span class="text-base/6 font-semibold sm:text-lg/7">{group.title}</span>
+                  </Button>
+                </h5>
+                {@render pointList(group.points, "gap-3 text-base/7 sm:text-lg/8")}
+              </section>
+            {:else}
+              <p class="text-sm text-muted-foreground">
+                {analyzedCount === book.chapters.length ? "这本书没有提炼出要点。" : "已提炼的要点会显示在这里。"}
+              </p>
+            {/each}
+          </div>
+        {/if}
+      </div>
+    </section>
+    {#if chapter}
+      {#key chapter.number}
+        <ReaderPanel
+          id="chapter-reader-panel"
+          expanded={panelExpanded}
+          source={{ kind: "chapter", book_id: book.book_id, number: chapter.number }}
+          {models}
+        />
+      {/key}
+    {/if}
+  </div>
 </div>

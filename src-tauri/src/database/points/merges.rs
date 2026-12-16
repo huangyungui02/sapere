@@ -139,7 +139,9 @@ impl Library {
         deletion: MergedPointDeletion,
     ) -> Result<PointChanges, String> {
         validate_point_id(point_id)?;
-        let lock = self.point_chat_lock(point_id).await;
+        let lock = self
+            .chat_lock(RecordId::new("point", point_id.to_owned()))
+            .await;
         let _chat = lock.lock().await;
         let _access = self.access.lock().await;
         let parent = self

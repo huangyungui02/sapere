@@ -7,8 +7,9 @@ use tauri::{
 
 use crate::{
     database::{
-        BookListItem, BookPreview, Library, MergedPointDeletion, PodcastEpisode, PodcastMetadata,
-        Point, PointChanges, PointChatDelta, PointRetention, PointSource, SettingsView, SimilarPoint,
+        BookListItem, BookPreview, ContentChatSource, Library, MergedPointDeletion, PodcastEpisode,
+        PodcastMetadata, Point, PointChanges, PointChatDelta, PointMessage, PointRetention,
+        PointSource, SettingsView, SimilarPoint,
     },
     epub::{analysis, chapters},
     podcast::ExtractProgress,
@@ -117,12 +118,15 @@ pub(crate) async fn open_episode(
 pub(crate) async fn extract_podcast(
     episode_id: String,
     progress: Channel<ExtractProgress>,
+    transcript_only: Option<bool>,
     library: State<'_, Library>,
 ) -> Result<PodcastEpisode, String> {
     let report = Arc::new(move |update| {
         let _ = progress.send(update);
     });
-    library.extract_podcast(&episode_id, report).await
+    library
+        .extract_podcast(&episode_id, transcript_only.unwrap_or(false), report)
+        .await
 }
 
 #[tauri::command]
@@ -328,9 +332,43 @@ pub(crate) async fn extract_youtube_transcript(
     library: State<'_, Library>,
 ) -> Result<crate::youtube::YoutubeVideo, String> {
     let video = library.open_youtube_video(&video_id).await?;
-    if video.transcript.as_ref().is_some_and(|segments| !segments.is_empty()) {
+    if video
+        .transcript
+        .as_ref()
+        .is_some_and(|segments| !segments.is_empty())
+    {
         return Ok(video);
     }
     let transcript = crate::youtube::read_transcript(&app, &video_id).await?;
     library.save_youtube_transcript(&video_id, transcript).await
+}
+
+#[tauri::command]
+pub(crate) async fn get_content_chat(
+    source: ContentChatSource,
+    library: State<'_, Library>,
+) -> Result<Vec<PointMessage>, String> {
+    library.content_chat_history(&source).await
+}
+
+#[tauri::command]
+pub(crate) async fn chat_with_content(
+    source: ContentChatSource,
+    message: String,
+    model: Option<String>,
+    thinking_level: Option<String>,
+    stream: Channel<PointChatDelta>,
+    library: State<'_, Library>,
+) -> Result<Vec<PointMessage>, String> {
+    library
+        .chat_with_content(
+            &source,
+            &message,
+            model.as_deref(),
+            thinking_level.as_deref(),
+            move |update| {
+                let _ = stream.send(update);
+            },
+        )
+        .await
 }

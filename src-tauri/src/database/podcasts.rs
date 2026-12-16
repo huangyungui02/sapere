@@ -225,19 +225,26 @@ impl Library {
     pub async fn extract_podcast(
         &self,
         episode_id: &str,
+        transcript_only: bool,
         report: Arc<dyn Fn(ExtractProgress) + Send + Sync>,
     ) -> Result<PodcastEpisode, String> {
-        let api_key = self.resolve_gemini_api_key().await?;
         let _import = self.podcast_import.lock().await;
         let podcast = self
             .find_episode(episode_id)
             .await?
             .ok_or("书库中没有这期播客。")?;
 
-        if podcast.analysis.is_some() {
+        if (transcript_only
+            && podcast
+                .transcript
+                .as_ref()
+                .is_some_and(|items| !items.is_empty()))
+            || (!transcript_only && podcast.analysis.is_some())
+        {
             return Ok(podcast);
         }
 
+        let api_key = self.resolve_gemini_api_key().await?;
         let context = EpisodeContext {
             title: podcast.metadata.title.clone(),
             show_title: Some(podcast.show.title.clone()),
@@ -274,6 +281,10 @@ impl Library {
             self.save_podcast_transcript(episode_id, &segments).await?;
             segments
         };
+
+        if transcript_only {
+            return self.open_episode(episode_id).await;
+        }
 
         report(ExtractProgress::Analyzing);
         let transcript = format_transcript(&segments);

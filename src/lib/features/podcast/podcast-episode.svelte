@@ -1,35 +1,29 @@
 <script lang="ts">
-  import { FileText, Sparkles } from "@lucide/svelte";
-  import { tick } from "svelte";
+  import { Sparkles } from "@lucide/svelte";
   import { Button } from "#lib/components/ui/button/index.js";
-  import TranscriptPane from "#lib/components/transcript-pane.svelte";
-  import type { PodcastItem } from "#lib/types.js";
+  import ReaderPanel from "#lib/features/content-chat/reader-panel.svelte";
+  import ReaderPanelToggle from "#lib/features/content-chat/reader-panel-toggle.svelte";
+  import type { GeminiModelInfo, PodcastItem } from "#lib/types.js";
 
   let {
     episode,
+    models,
     loading,
     onExtract,
+    onExtractTranscript,
   }: {
     episode: PodcastItem;
+    models: GeminiModelInfo[];
     loading: boolean;
     onExtract: () => void;
+    onExtractTranscript: () => void;
   } = $props();
   let playbackFailed = $state(false);
-  let transcriptCollapsed = $state(false);
+  let panelExpanded = $state(true);
   let audioEl = $state<HTMLAudioElement>();
 
-  const hasTranscript = $derived(Boolean(episode.transcript?.length));
-  const showTranscript = $derived(hasTranscript && !transcriptCollapsed);
   const author = $derived(episode.author ?? episode.show.author);
   const cover = $derived(episode.cover_url ?? episode.show.cover_url);
-  async function setTranscriptCollapsed(collapsed: boolean) {
-    transcriptCollapsed = collapsed;
-    await tick();
-    document.getElementById(
-      collapsed ? "expand-episode-transcript" : "episode-transcript-pane-collapse",
-    )?.focus();
-  }
-
   function seekTo(secs: number) {
     if (!audioEl || !episode.audio_url) return;
     audioEl.currentTime = secs;
@@ -40,8 +34,8 @@
 <div
   class={[
     "min-h-0 flex-1",
-    showTranscript
-      ? "grid grid-cols-1 overflow-y-auto lg:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)] lg:overflow-hidden"
+    panelExpanded
+      ? "grid grid-cols-1 overflow-y-auto lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:overflow-hidden"
       : "flex flex-col overflow-hidden",
   ]}
 >
@@ -49,15 +43,15 @@
     aria-labelledby="episode-title"
     class={[
       "min-w-0",
-      showTranscript
+      panelExpanded
         ? "lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain"
         : "min-h-0 flex-1 overflow-auto overscroll-contain",
     ]}
   >
     <div
       class={[
-        "mx-auto flex flex-col gap-6 px-5 pt-7 pb-12 sm:px-8 sm:pt-9",
-        showTranscript ? "max-w-2xl" : "max-w-3xl sm:px-10 sm:pt-10",
+        "mx-auto flex max-w-3xl flex-col gap-6 px-5 pt-7 pb-12 sm:px-8 sm:pt-9",
+        !panelExpanded && "sm:px-10 sm:pt-10",
       ]}
     >
       <header class="flex flex-col gap-3">
@@ -71,25 +65,17 @@
               {episode.show.title}{author && author !== episode.show.title ? ` · ${author}` : ""}
             </p>
           </div>
-          {#if hasTranscript && transcriptCollapsed}
-            <Button
-              id="expand-episode-transcript"
-              variant="outline"
-              size="sm"
-              aria-controls="episode-transcript-pane"
-              aria-expanded={false}
-              onclick={() => setTranscriptCollapsed(false)}
-            >
-              <FileText data-icon="inline-start" aria-hidden="true" />
-              展开文字稿
-            </Button>
-          {/if}
           {#if !episode.analysis}
             <Button variant="outline" size="sm" disabled={loading} onclick={onExtract}>
               <Sparkles data-icon="inline-start" aria-hidden="true" />
               提取要点
             </Button>
           {/if}
+          <ReaderPanelToggle
+            panelId="episode-reader-panel"
+            expanded={panelExpanded}
+            onToggle={() => (panelExpanded = !panelExpanded)}
+          />
         </div>
       </header>
 
@@ -146,13 +132,16 @@
     </div>
   </section>
 
-  {#if episode.transcript?.length}
-    <TranscriptPane
-      id="episode-transcript-pane"
-      segments={episode.transcript}
-      expanded={showTranscript}
-      onCollapse={() => setTranscriptCollapsed(true)}
-      onSeek={episode.audio_url ? seekTo : undefined}
-    />
-  {/if}
+  <ReaderPanel
+    id="episode-reader-panel"
+    expanded={panelExpanded}
+    source={{ kind: "podcast", episode_id: episode.episode_id }}
+    {models}
+    media={{
+      segments: episode.transcript,
+      busy: loading,
+      onExtract: onExtractTranscript,
+      onSeek: episode.audio_url ? seekTo : undefined,
+    }}
+  />
 </div>

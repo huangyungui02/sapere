@@ -1,4 +1,5 @@
 mod books;
+mod content_chat;
 mod podcasts;
 mod points;
 mod settings;
@@ -17,17 +18,18 @@ use surrealdb::{
     IndexedResults, Surreal,
     engine::any::{self, Any},
     opt::auth::Root,
-    types::QueryError,
+    types::{QueryError, RecordId},
 };
 use tauri::async_runtime::Mutex;
 
 use crate::providers::gemini::EMBEDDING_DIMENSIONS;
 
 pub use books::{BookListItem, BookPreview};
+pub(crate) use content_chat::ContentChatSource;
 pub(crate) use podcasts::{PodcastEpisode, PodcastMetadata};
 pub(crate) use points::{
-    MergedPointDeletion, Point, PointChanges, PointChatDelta, PointRetention, PointSource,
-    SimilarPoint,
+    MergedPointDeletion, Point, PointChanges, PointChatDelta, PointMessage, PointRetention,
+    PointSource, SimilarPoint,
 };
 pub(crate) use settings::SettingsView;
 
@@ -36,7 +38,7 @@ pub struct Library {
     pub(super) books: PathBuf,
     pub(super) access: Mutex<()>,
     pub(super) analysis_locks: Mutex<HashMap<(String, Option<u32>), Weak<Mutex<()>>>>,
-    pub(super) point_chat_locks: Mutex<HashMap<String, Weak<Mutex<()>>>>,
+    pub(super) chat_locks: Mutex<HashMap<RecordId, Weak<Mutex<()>>>>,
     pub(super) podcast_import: Mutex<()>,
     youtube_import: Mutex<()>,
 }
@@ -96,7 +98,7 @@ impl Library {
             books: root.join("books"),
             access: Mutex::new(()),
             analysis_locks: Mutex::new(HashMap::new()),
-            point_chat_locks: Mutex::new(HashMap::new()),
+            chat_locks: Mutex::new(HashMap::new()),
             podcast_import: Mutex::new(()),
             youtube_import: Mutex::new(()),
         })
@@ -124,10 +126,10 @@ impl Library {
         })
     }
 
-    pub(super) async fn point_chat_lock(&self, point_id: &str) -> Arc<Mutex<()>> {
-        let mut locks = self.point_chat_locks.lock().await;
+    pub(super) async fn chat_lock(&self, record: RecordId) -> Arc<Mutex<()>> {
+        let mut locks = self.chat_locks.lock().await;
         locks.retain(|_, lock| lock.strong_count() > 0);
-        let entry = locks.entry(point_id.to_owned()).or_default();
+        let entry = locks.entry(record).or_default();
         entry.upgrade().unwrap_or_else(|| {
             let lock = Arc::new(Mutex::new(()));
             *entry = Arc::downgrade(&lock);

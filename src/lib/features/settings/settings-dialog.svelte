@@ -53,7 +53,7 @@
     <Dialog.Header>
       <Dialog.Title>设置</Dialog.Title>
       <Dialog.Description>
-        配置 Gemini API Key 以启用 EPUB AI 选章、章节提炼与播客转录。
+        配置 Gemini API Key 以启用 EPUB AI 选章、章节提炼、播客转录与 AI 对话。
       </Dialog.Description>
     </Dialog.Header>
 

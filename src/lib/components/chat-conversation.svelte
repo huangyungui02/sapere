@@ -5,18 +5,20 @@
 
   let {
     messages,
+    label = "要点对话",
     streaming,
     pendingUserMessage,
     streamingReply,
   }: {
     messages: PointMessage[];
+    label?: string;
     streaming: boolean;
     pendingUserMessage: string | null;
     streamingReply: string;
   } = $props();
 </script>
 
-<section aria-label="要点对话" class="flex flex-col gap-5 pb-2">
+<section aria-label={label} class="flex flex-col gap-5 pb-2">
   {#each messages as msg, idx (`${msg.created_at}:${idx}`)}
     {#if msg.role === "user"}
       <div class="flex justify-end">

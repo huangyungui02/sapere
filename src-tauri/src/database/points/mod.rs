@@ -19,7 +19,7 @@ mod merges;
 pub(crate) use merges::{MergedPointDeletion, PointChanges};
 
 const CHAT_MODEL: &str = "gemini-4-hydrogen";
-const MAX_MESSAGE_CHARS: usize = 2000;
+pub(super) const MAX_MESSAGE_CHARS: usize = 2000;
 const MIN_POINT_SIMILARITY: f64 = 0.9;
 
 #[derive(Clone, Copy, Deserialize)]
@@ -183,7 +183,7 @@ struct EpisodeSourceRow {
     transcript: Option<Vec<TranscriptSegment>>,
 }
 
-fn now_millis() -> i64 {
+pub(super) fn now_millis() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
@@ -320,7 +320,9 @@ impl Library {
 
     pub async fn delete_point(&self, point_id: &str) -> Result<(), String> {
         validate_point_id(point_id)?;
-        let lock = self.point_chat_lock(point_id).await;
+        let lock = self
+            .chat_lock(RecordId::new("point", point_id.to_owned()))
+            .await;
         let _chat = lock.lock().await;
         let _access = self.access.lock().await;
         self.db
@@ -361,7 +363,9 @@ impl Library {
         let resolved_model = resolve_chat_model(model)?;
         let resolved_thinking = resolve_thinking_level(resolved_model, thinking_level);
 
-        let lock = self.point_chat_lock(point_id).await;
+        let lock = self
+            .chat_lock(RecordId::new("point", point_id.to_owned()))
+            .await;
         let _chat = lock.lock().await;
 
         let (point, source) = {
@@ -574,7 +578,7 @@ fn validate_point_id(point_id: &str) -> Result<(), String> {
     Err("无效的认知要点 ID。".into())
 }
 
-fn resolve_chat_model(model: Option<&str>) -> Result<&str, String> {
+pub(super) fn resolve_chat_model(model: Option<&str>) -> Result<&str, String> {
     let Some(raw) = model.map(str::trim).filter(|value| !value.is_empty()) else {
         return Ok(CHAT_MODEL);
     };
@@ -588,7 +592,10 @@ fn resolve_chat_model(model: Option<&str>) -> Result<&str, String> {
     Err("无效的模型名称。".into())
 }
 
-fn resolve_thinking_level(model: &str, requested: Option<&str>) -> Option<ThinkingLevel> {
+pub(super) fn resolve_thinking_level(
+    model: &str,
+    requested: Option<&str>,
+) -> Option<ThinkingLevel> {
     let (supported, default_level) = thinking_levels_for_model(model);
     if supported.is_empty() {
         return None;

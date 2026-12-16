@@ -1,12 +1,12 @@
 <script lang="ts">
-  import { FileText, Play } from "@lucide/svelte";
-  import { tick } from "svelte";
-  import { Button } from "#lib/components/ui/button/index.js";
-  import TranscriptPane from "#lib/components/transcript-pane.svelte";
-  import type { YoutubeVideo } from "#lib/types.js";
+  import { Play } from "@lucide/svelte";
+  import ReaderPanel from "#lib/features/content-chat/reader-panel.svelte";
+  import ReaderPanelToggle from "#lib/features/content-chat/reader-panel-toggle.svelte";
+  import type { GeminiModelInfo, YoutubeVideo } from "#lib/types.js";
 
-  let { video, busy, onPlay, onExtractTranscript }: {
+  let { video, models, busy, onPlay, onExtractTranscript }: {
     video: YoutubeVideo;
+    models: GeminiModelInfo[];
     busy: boolean;
     onPlay: (videoId: string) => Promise<string | null>;
     onExtractTranscript: (videoId: string) => void;
@@ -14,29 +14,21 @@
 
   let thumbnailFailed = $state(false);
   let playerUrl = $state<string | null>(null);
-  let transcriptCollapsed = $state(false);
-  const hasTranscript = $derived(Boolean(video.transcript?.length));
-  const showTranscript = $derived(hasTranscript && !transcriptCollapsed);
-
-  async function setTranscriptCollapsed(collapsed: boolean) {
-    transcriptCollapsed = collapsed;
-    await tick();
-    document.getElementById(collapsed ? "expand-video-transcript" : "video-transcript-pane-collapse")?.focus();
-  }
+  let panelExpanded = $state(true);
 </script>
 
 <div
   class={[
     "min-h-0 flex-1",
-    showTranscript
-      ? "grid grid-cols-1 overflow-y-auto lg:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)] lg:overflow-hidden"
+    panelExpanded
+      ? "grid grid-cols-1 overflow-y-auto lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:overflow-hidden"
       : "flex flex-col overflow-hidden",
   ]}
 >
   <article
     class={[
       "min-w-0",
-      showTranscript
+      panelExpanded
         ? "lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain"
         : "min-h-0 flex-1 overflow-y-auto overscroll-contain",
     ]}
@@ -47,23 +39,11 @@
           <h1 class="text-2xl font-semibold tracking-tight wrap-anywhere sm:text-3xl">{video.title}</h1>
           <p class="mt-2 text-sm text-muted-foreground">{video.channel}</p>
         </div>
-        {#if !hasTranscript}
-          <Button variant="outline" size="sm" disabled={busy} onclick={() => onExtractTranscript(video.video_id)}>
-            {video.transcript ? "重新检查文字稿" : "提取文字稿"}
-          </Button>
-        {:else if transcriptCollapsed}
-          <Button
-            id="expand-video-transcript"
-            variant="outline"
-            size="sm"
-            aria-controls="video-transcript-pane"
-            aria-expanded={false}
-            onclick={() => setTranscriptCollapsed(false)}
-          >
-            <FileText data-icon="inline-start" aria-hidden="true" />
-            展开文字稿
-          </Button>
-        {/if}
+        <ReaderPanelToggle
+          panelId="video-reader-panel"
+          expanded={panelExpanded}
+          onToggle={() => (panelExpanded = !panelExpanded)}
+        />
       </header>
 
       {#if playerUrl}
@@ -98,10 +78,6 @@
         </button>
       {/if}
 
-      {#if video.transcript && !hasTranscript}
-        <p class="text-sm text-muted-foreground">这部视频目前没有公开文字稿。</p>
-      {/if}
-
       {#if video.description}
         <section aria-labelledby="video-description" class="space-y-2 border-t pt-5">
           <h2 id="video-description" class="text-sm font-semibold">视频简介</h2>
@@ -111,12 +87,15 @@
     </div>
   </article>
 
-  {#if video.transcript?.length}
-    <TranscriptPane
-      id="video-transcript-pane"
-      segments={video.transcript}
-      expanded={showTranscript}
-      onCollapse={() => setTranscriptCollapsed(true)}
-    />
-  {/if}
+  <ReaderPanel
+    id="video-reader-panel"
+    expanded={panelExpanded}
+    source={{ kind: "video", video_id: video.video_id }}
+    {models}
+    media={{
+      segments: video.transcript,
+      busy,
+      onExtract: () => onExtractTranscript(video.video_id),
+    }}
+  />
 </div>
