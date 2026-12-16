@@ -17,13 +17,19 @@ importers:
       marked:
         specifier: ^18.4.1
         version: 18.4.1
+      svelte-streamdown:
+        specifier: ^5.1.1
+        version: 5.1.1(svelte@5.60.0)
     devDependencies:
       '@fontsource-variable/inter':
         specifier: ^5.3.0
         version: 5.3.0
+      '@internationalized/date':
+        specifier: ^3.12.0
+        version: 3.12.4
       '@lucide/svelte':
-        specifier: ^1.87.0
-        version: 1.87.0(svelte@5.60.0)
+        specifier: ^1.89.0
+        version: 1.93.0(svelte@5.60.0)
       '@sveltejs/adapter-static':
         specifier: ^4.0.1
         version: 4.0.1(@sveltejs/kit@3.4.1(@sveltejs/vite-plugin-svelte@7.3.2(svelte@5.60.0)(vite@8.4.1(jiti@2.7.0)))(svelte@5.60.0)(typescript@6.0.3)(vite@8.4.1(jiti@2.7.0)))
@@ -103,8 +109,8 @@ packages:
   '@jridgewell/trace-mapping@0.3.31':
     resolution: {integrity: sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw==}
 
-  '@lucide/svelte@1.87.0':
-    resolution: {integrity: sha512-kGHC6/Q94uvpSD+rull5WG5zRc3lufOH0vMtRV1+y2wMX52rAfhFB6Rz8J1PNvMpHTXFQIWvS8nHH3D2HLXxnw==}
+  '@lucide/svelte@1.93.0':
+    resolution: {integrity: sha512-d/K7R6//kDaGUKm/SP4rr5tExkt+2NuFGev/wFeCoN77VfHCJIiXPm+IalDZwwG+MwiUHrBdgqsPV1XTgJdz+g==}
     peerDependencies:
       svelte: ^5
 
@@ -344,6 +350,10 @@ packages:
     peerDependencies:
       vite: ^5.2.0 || ^6 || ^7 || ^8
 
+  '@tanstack/highlight@1.2.12':
+    resolution: {integrity: sha512-5QTL7DhqmzcVFVZhQmdrZyywI2L6hy0MX/lU1BJJarDrs7lARJnmt10MkZ9qHiPri8FSiHOtfjRSGnHOd6xnpw==}
+    engines: {node: '>=18'}
+
   '@tauri-apps/api@2.13.0':
     resolution: {integrity: sha512-O0uLpOZcFxbHMtkSv8sE6WNTuoUu4pOHtKQn0R6GPAFNJaOgaFa+LrR3emw1jRWA9ebVC8PZUS3Q2p881yFNrA==}
 
@@ -466,6 +476,10 @@ packages:
     resolution: {integrity: sha512-H+y0Jo/T1RZ9qPP4Eh1pkcQcLRglraJaSLoyOtHxu6AapkjWVCy2Sit1QQ4x3Dng8qDlSsZEet7g5Pq06MvTgw==}
     engines: {node: '>=20'}
 
+  commander@8.3.0:
+    resolution: {integrity: sha512-OkTL9umf+He2DZkUq8f8J9of7yL6RJKI24dVITBmNfZBmri9zYZQrKkuXiKhyfPSu8tUhnVBB1iKXevvnlR4Ww==}
+    engines: {node: '>= 12'}
+
   cookie@2.0.2:
     resolution: {integrity: sha512-SL0cVuEdETEp7pN0FuZb01toc3vnODEfVUCooxG1SJN0yIirh7JMb9X9bvfCFf0vzzbT68RdbKDHYTiWy7a7iw==}
     engines: {node: '>=22'}
@@ -532,6 +546,10 @@ packages:
 
   jiti@2.7.0:
     resolution: {integrity: sha512-AC/7JofJvZGrrneWNaEnJeOLUx+JlGt7tNa0wZiRPT4MY1wmfKjt2+6O2p2uz2+skll8OZZmJMNqeke7kKbNgQ==}
+    hasBin: true
+
+  katex@0.16.47:
+    resolution: {integrity: sha512-Eeo8Ys1doU1z+x8AZsPpQu+p/QcZBI5PeOo7QGQdy2x2m0MU/hYagBbGOmXwr5KVbEfVuWv9LpnQWeehogurjg==}
     hasBin: true
 
   lightningcss-android-arm64@1.33.0:
@@ -617,6 +635,11 @@ packages:
   magic-string@1.4.5:
     resolution: {integrity: sha512-oLLC2+YvQUfAa+vxoufE/yc1icb87M9iXIRqAoR/2EhE/8cb3SF/+Gi0c2By1B+5Vz2e2vQtUvHiu1+63Znh+w==}
 
+  marked@18.0.12:
+    resolution: {integrity: sha512-LEm4ga2YeI2T3GVHj9b0BaDPPk93LLTHMFeMyQbNIzPxc8vCI0y/scy0ZA6z6lXKyT9j9Nhl/OC6ZYKYGuFScA==}
+    engines: {node: '>= 20'}
+    hasBin: true
+
   marked@18.4.1:
     resolution: {integrity: sha512-t0LCLuEv9HH38OZDnLhwUQZ/bwCeg0tK8eY3ssZHKEtiYW0nS5CKWqwETSt/pP6OC46Zwa26S1m5bwbjKTJgPA==}
     engines: {node: '>= 20'}
@@ -647,6 +670,10 @@ packages:
   obug@3.0.0:
     resolution: {integrity: sha512-5vvB5+W7ePv+p3uqxi+RcW1XAzLW0/hxt3/4X4Lc4qHudzOhmBiBwOY6DRob4WnanAEGvNcLjF+KNOufrUoEQw==}
     engines: {node: '>=12.20.0'}
+
+  pele@1.13.0:
+    resolution: {integrity: sha512-Ie8UKY9x00MsuR3jO6AzUwzK2Z6MIV3Tf4EDdITiuk8Uaz8K7g0R082WqsqNaSU8DdgkrRvZThzhit83mi/uiw==}
+    engines: {node: '>=20'}
 
   picocolors@1.1.1:
     resolution: {integrity: sha512-xceH2snhtb5M9liqDsmEw56le376mTZkEX/jEb/RxNFyegNul7eNslCXP9FDj/Lcu0X8KEyMceP2ntpaHrDEVA==}
@@ -705,6 +732,11 @@ packages:
     peerDependencies:
       svelte: ^4.0.0 || ^5.0.0
       typescript: ^5.0.0 || ^6.0.0
+
+  svelte-streamdown@5.1.1:
+    resolution: {integrity: sha512-y2Kg3hFfCEcMGyGiuOI+Ol6ISL/UM0qcZ3ZxOF309gXtsNV3SEEDhf6KCN38miv+mDI9OrKUOkBdgwyuYDBdWg==}
+    peerDependencies:
+      svelte: ^5.0.0
 
   svelte-toolbelt@0.10.7:
     resolution: {integrity: sha512-gjuUVEEpo38UJCeI1ssE3NxG31tYENczPTcTGTXf4338qAQNdR9I1oAEbQY0KQFmbdUojNIhHuRNix7ThwFNxQ==}
@@ -846,7 +878,7 @@ snapshots:
       '@jridgewell/resolve-uri': 3.1.3
       '@jridgewell/sourcemap-codec': 1.6.0
 
-  '@lucide/svelte@1.87.0(svelte@5.60.0)':
+  '@lucide/svelte@1.93.0(svelte@5.60.0)':
     dependencies:
       svelte: 5.60.0
 
@@ -1013,6 +1045,8 @@ snapshots:
       tailwindcss: 4.3.5
       vite: 8.4.1(jiti@2.7.0)
 
+  '@tanstack/highlight@1.2.12': {}
+
   '@tauri-apps/api@2.13.0': {}
 
   '@tauri-apps/cli-darwin-arm64@2.13.0':
@@ -1098,6 +1132,8 @@ snapshots:
 
   commander@14.0.3: {}
 
+  commander@8.3.0: {}
+
   cookie@2.0.2: {}
 
   deepmerge@4.3.1: {}
@@ -1141,6 +1177,10 @@ snapshots:
       '@types/estree': 1.0.11
 
   jiti@2.7.0: {}
+
+  katex@0.16.47:
+    dependencies:
+      commander: 8.3.0
 
   lightningcss-android-arm64@1.33.0:
     optional: true
@@ -1203,6 +1243,8 @@ snapshots:
     dependencies:
       '@jridgewell/sourcemap-codec': 1.6.0
 
+  marked@18.0.12: {}
+
   marked@18.4.1: {}
 
   mri@1.2.0: {}
@@ -1217,6 +1259,8 @@ snapshots:
   node-fetch-native@1.6.7: {}
 
   obug@3.0.0: {}
+
+  pele@1.13.0: {}
 
   picocolors@1.1.1: {}
 
@@ -1297,6 +1341,16 @@ snapshots:
       typescript: 6.0.3
     transitivePeerDependencies:
       - picomatch
+
+  svelte-streamdown@5.1.1(svelte@5.60.0):
+    dependencies:
+      '@floating-ui/dom': 1.8.0
+      '@tanstack/highlight': 1.2.12
+      cn: 0.5.2
+      katex: 0.16.47
+      marked: 18.0.12
+      pele: 1.13.0
+      svelte: 5.60.0
 
   svelte-toolbelt@0.10.7(@sveltejs/kit@3.4.1(@sveltejs/vite-plugin-svelte@7.3.2(svelte@5.60.0)(vite@8.4.1(jiti@2.7.0)))(svelte@5.60.0)(typescript@6.0.3)(vite@8.4.1(jiti@2.7.0)))(svelte@5.60.0):
     dependencies:

@@ -1,6 +1,7 @@
 <script lang="ts">
+  import { Streamdown } from "svelte-streamdown";
+  import Math from "svelte-streamdown/math";
   import { Spinner } from "#lib/components/ui/spinner/index.js";
-  import { renderMarkdown } from "#lib/markdown.js";
   import type { PointMessage } from "#lib/types.js";
 
   let {
@@ -18,6 +19,20 @@
   } = $props();
 </script>
 
+{#snippet assistantReply(content: string, complete: boolean)}
+  <Streamdown
+    {content}
+    static={complete}
+    baseTheme="shadcn"
+    components={{ math: Math }}
+    katexConfig={{ output: "htmlAndMathml", throwOnError: false }}
+    class="min-w-0 px-1 text-[0.9375rem]/7 wrap-anywhere"
+    allowedLinkPrefixes={["https://", "http://", "mailto:"]}
+    allowedImagePrefixes={[]}
+    blockedLink="label"
+  />
+{/snippet}
+
 <section aria-label={label} class="flex flex-col gap-5 pb-2">
   {#each messages as msg, idx (`${msg.created_at}:${idx}`)}
     {#if msg.role === "user"}
@@ -29,12 +44,7 @@
         </div>
       </div>
     {:else}
-      <div class="px-1">
-        <div class="typeset text-[0.9375rem]/7 wrap-anywhere">
-          <!-- eslint-disable-next-line svelte/no-at-html-tags -->
-          {@html renderMarkdown(msg.content, "")}
-        </div>
-      </div>
+      {@render assistantReply(msg.content, true)}
     {/if}
   {/each}
 
@@ -46,18 +56,13 @@
         {pendingUserMessage}
       </div>
     </div>
-    <div class="px-1">
-      {#if streamingReply}
-        <div class="typeset text-[0.9375rem]/7 wrap-anywhere">
-          <!-- eslint-disable-next-line svelte/no-at-html-tags -->
-          {@html renderMarkdown(streamingReply, "")}
-        </div>
-      {:else}
-        <div class="flex items-center gap-2 py-1 text-sm text-muted-foreground">
-          <Spinner class="size-4" />
-          <span>正在思考…</span>
-        </div>
-      {/if}
-    </div>
+    {#if streamingReply}
+      {@render assistantReply(streamingReply, false)}
+    {:else}
+      <div class="flex items-center gap-2 px-1 py-1 text-sm text-muted-foreground">
+        <Spinner class="size-4" />
+        <span>正在思考…</span>
+      </div>
+    {/if}
   {/if}
 </section>
