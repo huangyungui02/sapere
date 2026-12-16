@@ -1,8 +1,9 @@
 <script lang="ts">
   import { X } from "@lucide/svelte";
-  import PointSourceLabel from "#lib/components/point-review/point-source-label.svelte";
+  import PointSourceLabel from "#lib/features/point-review/point-source-label.svelte";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Spinner } from "#lib/components/ui/spinner/index.js";
+  import { formatTimestamp } from "#lib/format-timestamp.js";
   import { renderMarkdown } from "#lib/markdown.js";
   import type { PointItem, PointSource } from "#lib/types.js";
 
@@ -29,16 +30,6 @@
         })
       : [],
   );
-
-  function formatTimestamp(secs: number): string {
-    const total = Math.max(0, Math.floor(secs));
-    const hours = Math.floor(total / 3600);
-    const minutes = Math.floor((total % 3600) / 60);
-    const seconds = total % 60;
-    const mm = String(minutes).padStart(2, "0");
-    const ss = String(seconds).padStart(2, "0");
-    return hours > 0 ? `${hours}:${mm}:${ss}` : `${mm}:${ss}`;
-  }
 </script>
 
 <aside

@@ -22,6 +22,13 @@ Sapere 是本地优先的个人知识库。当前支持 EPUB 章节切分、Mark
 
 - Rust 模块入口优先采用 `mod.rs` 风格。
 
+## 前端代码约定
+
+- `src/lib/components/ui/` 存放 shadcn-svelte 组件。
+- `src/lib/components/` 存放跨功能复用的公用组件。
+- `src/lib/features/<feature>/` 按功能组织目录（例如 `src/lib/features/point-review/`），可存放仅属于该功能的 `.svelte` 组件、`.svelte.ts` 状态模块及 `.ts` 文件。
+- 前端代码文件长度不得超过 500 行，超过时必须拆分重构。
+
 ## UI 约定
 
 - 优先复用 shadcn-svelte 组件及其变体。页面布局、间距和响应式行为优先用 Tailwind CSS 工具类，颜色使用主题语义令牌。自定义 CSS 只用于工具类和组件难以覆盖的场景。
