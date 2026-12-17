@@ -1,22 +1,34 @@
 <script lang="ts">
   import { Eye, EyeOff } from "@lucide/svelte";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
+  import * as Select from "#lib/components/ui/select/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
-  import { Input } from "#lib/components/ui/input/index.js";
+  import * as InputGroup from "#lib/components/ui/input-group/index.js";
+  import { Separator } from "#lib/components/ui/separator/index.js";
   import type { SettingsView } from "#lib/types.js";
+
+  const themes = [
+    { value: "light", label: "浅色" },
+    { value: "dark", label: "夜间模式" },
+    { value: "system", label: "跟随系统" },
+  ];
 
   let {
     open = $bindable(false),
+    theme,
+    onThemeChange,
     settings,
     busy,
     onSave,
     onClear,
   }: {
     open: boolean;
+    theme: string;
+    onThemeChange: (theme: string) => void;
     settings: SettingsView | null;
     busy: boolean;
-    onSave: (apiKey: string) => Promise<void>;
-    onClear: () => Promise<void>;
+    onSave: (apiKey: string) => Promise<boolean>;
+    onClear: () => Promise<boolean>;
   } = $props();
 
   let apiKeyInput = $state("");
@@ -28,7 +40,7 @@
     const key = apiKeyInput.trim();
     if (!key || busy) return;
     feedback = "";
-    await onSave(key);
+    if (!(await onSave(key))) return;
     apiKeyInput = "";
     showApiKey = false;
     feedback = "已保存 Gemini API Key。";
@@ -37,8 +49,9 @@
   async function handleClear() {
     if (busy) return;
     feedback = "";
-    await onClear();
+    if (!(await onClear())) return;
     apiKeyInput = "";
+    showApiKey = false;
     feedback = "已清除已保存的 Gemini API Key。";
   }
 </script>
@@ -49,15 +62,36 @@
     if (next) feedback = "";
   }}
 >
-  <Dialog.Content class="sm:max-w-md">
+  <Dialog.Content class="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
     <Dialog.Header>
       <Dialog.Title>设置</Dialog.Title>
-      <Dialog.Description>
-        配置 Gemini API Key 以启用 EPUB AI 选章、章节提炼、播客转录与 AI 对话。
-      </Dialog.Description>
+      <Dialog.Description class="sr-only">调整外观和模型配置</Dialog.Description>
     </Dialog.Header>
 
-    <form onsubmit={handleSubmit} class="flex flex-col gap-4">
+    <section aria-labelledby="appearance-settings-title" class="flex flex-wrap items-center justify-between gap-3">
+      <h2 id="appearance-settings-title" class="text-sm font-semibold">外观</h2>
+      <Select.Root type="single" items={themes} value={theme} onValueChange={onThemeChange}>
+        <Select.Trigger class="min-w-32" aria-labelledby="appearance-settings-title">
+          <Select.Value />
+        </Select.Trigger>
+        <Select.Content>
+          <Select.Group>
+            {#each themes as { value, label } (value)}
+              <Select.Item {value} {label}>{label}</Select.Item>
+            {/each}
+          </Select.Group>
+        </Select.Content>
+      </Select.Root>
+    </section>
+
+    <Separator />
+
+    <form onsubmit={handleSubmit} aria-labelledby="model-settings-title" class="flex flex-col gap-4">
+      <h2 id="model-settings-title" class="text-sm font-semibold">模型配置</h2>
+      <dl class="flex flex-wrap items-center justify-between gap-2">
+        <dt class="text-sm font-medium">模型提供商</dt>
+        <dd>Gemini</dd>
+      </dl>
       <div class="flex flex-col gap-2">
         <div class="flex flex-wrap items-baseline justify-between gap-2">
           <label for="gemini-api-key" class="text-sm font-medium">Gemini API Key</label>
@@ -72,31 +106,30 @@
           </span>
         </div>
 
-        <div class="relative">
-          <Input
+        <InputGroup.Root>
+          <InputGroup.Input
             id="gemini-api-key"
             type={showApiKey ? "text" : "password"}
             placeholder={settings?.has_saved_gemini_api_key ? "输入新的 API Key 以覆盖…" : "输入 Gemini API Key（AIza…）"}
             bind:value={apiKeyInput}
             disabled={busy}
             autocomplete="off"
-            class="pr-9"
           />
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            aria-label={showApiKey ? "隐藏 API Key" : "显示 API Key"}
-            class="absolute top-1/2 right-1 -translate-y-1/2"
-            onclick={() => (showApiKey = !showApiKey)}
-          >
-            {#if showApiKey}
-              <EyeOff aria-hidden="true" />
-            {:else}
-              <Eye aria-hidden="true" />
-            {/if}
-          </Button>
-        </div>
+          <InputGroup.Addon align="inline-end">
+            <InputGroup.Button
+              type="button"
+              size="icon-xs"
+              aria-label={showApiKey ? "隐藏 API Key" : "显示 API Key"}
+              onclick={() => (showApiKey = !showApiKey)}
+            >
+              {#if showApiKey}
+                <EyeOff aria-hidden="true" />
+              {:else}
+                <Eye aria-hidden="true" />
+              {/if}
+            </InputGroup.Button>
+          </InputGroup.Addon>
+        </InputGroup.Root>
 
         {#if settings?.has_saved_gemini_api_key && settings?.has_env_gemini_api_key}
           <p class="text-xs text-muted-foreground">应用内保存的密钥优先于环境变量生效。</p>
@@ -116,7 +149,7 @@
         </div>
         <div class="flex items-center justify-end gap-2">
           <Button type="button" variant="ghost" onclick={() => (open = false)}>关闭</Button>
-          <Button type="submit" disabled={busy || !apiKeyInput.trim()}>保存</Button>
+          <Button type="submit" disabled={busy || !apiKeyInput.trim()}>保存 API Key</Button>
         </div>
       </Dialog.Footer>
     </form>

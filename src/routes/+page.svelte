@@ -19,11 +19,14 @@
   import type { PointRetention } from "#lib/types.js";
 
   const workspace = new LibraryWorkspace();
+  const themeStorageKey = "sapere-theme";
 
   let pointMergeOpen = $state(false);
   let linkDialogOpen = $state(false);
   let linkSource = $state<"podcast" | "youtube">("podcast");
   let settingsDialogOpen = $state(false);
+  let theme = $state("light");
+  let systemDark = $state(false);
   let deleteTarget = $state<DeleteTarget | null>(null);
   let epubPicker: HTMLInputElement;
 
@@ -98,7 +101,36 @@
 
   onMount(() => {
     workspace.init();
+    try {
+      const savedTheme = localStorage.getItem(themeStorageKey);
+      if (savedTheme === "light" || savedTheme === "dark" || savedTheme === "system") {
+        theme = savedTheme;
+      }
+    } catch {
+      // The theme can still be changed for this session.
+    }
+
+    const colorScheme = window.matchMedia("(prefers-color-scheme: dark)");
+    systemDark = colorScheme.matches;
+    const updateSystemTheme = (event: MediaQueryListEvent) => {
+      systemDark = event.matches;
+    };
+    colorScheme.addEventListener("change", updateSystemTheme);
+    return () => colorScheme.removeEventListener("change", updateSystemTheme);
   });
+
+  $effect(() => {
+    document.documentElement.classList.toggle("dark", theme === "dark" || (theme === "system" && systemDark));
+  });
+
+  function changeTheme(nextTheme: string) {
+    theme = nextTheme;
+    try {
+      localStorage.setItem(themeStorageKey, nextTheme);
+    } catch {
+      // Keep the selected theme active for this session.
+    }
+  }
 
   function openLinkDialog(source: "podcast" | "youtube") {
     linkSource = source;
@@ -254,10 +286,12 @@
 
 <SettingsDialog
   bind:open={settingsDialogOpen}
+  {theme}
+  onThemeChange={changeTheme}
   settings={workspace.settings}
   busy={workspace.busy}
   onSave={(apiKey) => workspace.saveApiKey(apiKey)}
-  onClear={() => workspace.clearApiKey()}
+  onClear={() => workspace.saveApiKey("")}
 />
 
 <DeleteConfirmDialog

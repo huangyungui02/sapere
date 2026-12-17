@@ -142,23 +142,14 @@ export class LibraryWorkspace {
   async saveApiKey(apiKey: string) {
     if (!isTauri()) {
       this.notice = "请在 Sapere 桌面应用中修改设置。";
-      return;
+      return false;
     }
-    await this.run("正在保存设置…", async () => {
+    const saved = await this.run(apiKey ? "正在保存设置…" : "正在清除已保存的 API Key…", async () => {
       this.settings = await invoke<SettingsView>("save_gemini_api_key", { apiKey });
     });
-    void this.refreshGeminiModels();
-  }
 
-  async clearApiKey() {
-    if (!isTauri()) {
-      this.notice = "请在 Sapere 桌面应用中修改设置。";
-      return;
-    }
-    await this.run("正在清除已保存的 API Key…", async () => {
-      this.settings = await invoke<SettingsView>("save_gemini_api_key", { apiKey: "" });
-    });
-    void this.refreshGeminiModels();
+    if (saved) void this.refreshGeminiModels();
+    return saved;
   }
 
   async loadPodcast(source: { url: string } | { podcastId: string } | { episodeId: string }) {
@@ -427,13 +418,15 @@ export class LibraryWorkspace {
   }
 
   private async run(message: string, action: () => Promise<void>) {
-    if (this.pending !== null) return;
+    if (this.pending !== null) return false;
     this.pending = message;
     this.notice = "";
     try {
       await action();
+      return true;
     } catch (error) {
       this.notice = error instanceof Error ? error.message : String(error);
+      return false;
     } finally {
       this.pending = null;
     }
