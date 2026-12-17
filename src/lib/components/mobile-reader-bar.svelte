@@ -1,111 +1,34 @@
 <script lang="ts">
-  import { ArrowLeft, Layers, Settings } from "@lucide/svelte";
+  import { ArrowLeft, Settings, Trash2 } from "@lucide/svelte";
   import { Button } from "#lib/components/ui/button/index.js";
-  import type { BookPreview, PodcastItem, YoutubeVideo } from "#lib/types.js";
+  import type { ReaderNavigation } from "./reader-navigation.js";
 
   let {
-    book,
-    podcast,
-    video,
-    channelVideos,
-    selectedChapter,
+    navigation,
     reviewMode,
-    inboxPointCount,
     busy,
     inert = false,
     onGoHome,
-    onSelectChapter,
-    onSelectEpisode,
-    onSelectVideo,
-    onSelectReview,
     onOpenSettings,
   }: {
-    book: BookPreview | null;
-    podcast: PodcastItem | null;
-    video: YoutubeVideo | null;
-    channelVideos: YoutubeVideo[];
-    selectedChapter: number | null;
+    navigation: ReaderNavigation | null;
     reviewMode: boolean;
-    inboxPointCount: number;
     busy: boolean;
     inert?: boolean;
     onGoHome: () => void;
-    onSelectChapter: (index: number | null) => void;
-    onSelectEpisode: (episodeId: string) => void;
-    onSelectVideo: (videoId: string) => void;
-    onSelectReview: () => void;
     onOpenSettings: () => void;
   } = $props();
 
-  const mediaItems = $derived(
-    podcast
-      ? podcast.episodes.map((item) => ({ id: item.episode_id, title: item.title }))
-      : channelVideos.map((item) => ({ id: item.video_id, title: item.title })),
-  );
-  const mediaLabel = $derived(podcast ? "选择单集" : "选择视频");
+  const removal = $derived(!reviewMode
+    ? navigation?.items.find((item) => item.id === navigation?.activeId)?.removal
+    : undefined);
 </script>
 
-<div class="flex shrink-0 items-center justify-between gap-2 border-b bg-muted/35 px-3 py-2 md:hidden" {inert}>
-  <div class="flex min-w-0 flex-1 items-center gap-1.5">
+<div class="flex shrink-0 flex-col gap-1.5 border-b bg-sidebar px-3 py-2 md:hidden" {inert}>
+  <div class="flex items-center justify-between gap-2">
     <Button variant="ghost" size="sm" disabled={busy} onclick={onGoHome}>
       <ArrowLeft data-icon="inline-start" aria-hidden="true" />
       资料库
-    </Button>
-    {#if book}
-      <select
-        aria-label="选择章节"
-        class="h-8 min-w-0 flex-1 truncate rounded-md border border-input bg-background px-2 text-sm focus-visible:outline-2 focus-visible:outline-ring"
-        value={reviewMode ? "__review__" : (selectedChapter ?? "")}
-        onchange={(event) => {
-          const value = event.currentTarget.value;
-          if (value === "__review__") return;
-          onSelectChapter(value === "" ? null : Number(value));
-        }}
-      >
-        {#if reviewMode}
-          <option value="__review__" disabled>选择章节</option>
-        {/if}
-        <option value="">全书概览</option>
-        {#each book.chapters as item, index (item.number)}
-          <option value={index}>{item.title}</option>
-        {/each}
-      </select>
-    {:else if podcast || video}
-      <select
-        aria-label={mediaLabel}
-        class="h-8 min-w-0 flex-1 truncate rounded-md border border-input bg-background px-2 text-sm focus-visible:outline-2 focus-visible:outline-ring"
-        value={reviewMode ? "" : podcast?.episode_id ?? video?.video_id}
-        disabled={busy}
-        onchange={(event) => {
-          const value = event.currentTarget.value;
-          if (podcast) onSelectEpisode(value);
-          else onSelectVideo(value);
-        }}
-      >
-        {#if reviewMode}
-          <option value="" disabled>{mediaLabel}</option>
-        {/if}
-        {#each mediaItems as item (item.id)}
-          <option value={item.id}>{item.title}</option>
-        {/each}
-      </select>
-    {/if}
-  </div>
-
-  <div class="flex shrink-0 items-center gap-1">
-    <Button
-      variant={reviewMode ? "secondary" : "ghost"}
-      size="sm"
-      disabled={busy}
-      onclick={onSelectReview}
-    >
-      <Layers data-icon="inline-start" aria-hidden="true" />
-      <span>回顾</span>
-      {#if inboxPointCount > 0}
-        <span class="rounded-full bg-primary/10 px-1.5 py-0.5 text-[0.6875rem] font-medium leading-none tabular-nums text-primary">
-          {inboxPointCount}
-        </span>
-      {/if}
     </Button>
     <Button
       variant="ghost"
@@ -117,4 +40,34 @@
       <Settings aria-hidden="true" />
     </Button>
   </div>
+
+  {#if navigation}
+    <nav aria-label={navigation.title} class="flex min-w-0 flex-col gap-1 px-1 pb-1">
+      <span class="truncate text-xs font-semibold" title={navigation.title}>{navigation.title}</span>
+      <div class="flex items-center gap-1">
+        <select
+          aria-label={navigation.selectionLabel}
+          class="h-8 min-w-0 flex-1 truncate rounded-md border border-input bg-background px-2 text-sm focus-visible:outline-2 focus-visible:outline-ring"
+          value={reviewMode ? "" : navigation.activeId}
+          disabled={busy && navigation.kind !== "book"}
+          onchange={(event) => {
+            const id = event.currentTarget.value;
+            navigation?.items.find((item) => item.id === id)?.select();
+          }}
+        >
+          {#if reviewMode}
+            <option value="" disabled>{navigation.selectionLabel}</option>
+          {/if}
+          {#each navigation.items as item (item.id)}
+            <option value={item.id}>{item.title}</option>
+          {/each}
+        </select>
+        {#if removal}
+          <Button variant="ghost" size="icon-sm" disabled={busy} aria-label={removal.label} title={removal.label} onclick={removal.request}>
+            <Trash2 aria-hidden="true" />
+          </Button>
+        {/if}
+      </div>
+    </nav>
+  {/if}
 </div>

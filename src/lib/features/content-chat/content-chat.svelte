@@ -69,7 +69,7 @@
   }
 </script>
 
-<div class="flex h-[min(36rem,75dvh)] min-h-72 flex-col lg:h-full lg:min-h-0">
+<div class="flex min-h-0 flex-1 flex-col">
   <div
     bind:this={scrollArea}
     class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-8"

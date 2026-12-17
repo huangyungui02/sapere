@@ -1,10 +1,12 @@
 <script lang="ts">
+  import { convertFileSrc } from "@tauri-apps/api/core";
   import { onMount } from "svelte";
   import AddLinkDialog from "#lib/components/add-link-dialog.svelte";
   import DeleteConfirmDialog, {
     type DeleteTarget,
   } from "#lib/components/delete-confirm-dialog.svelte";
   import MobileReaderBar from "#lib/components/mobile-reader-bar.svelte";
+  import type { ReaderNavigation } from "#lib/components/reader-navigation.js";
   import ReaderSidebar from "#lib/components/reader-sidebar.svelte";
   import StatusToast from "#lib/components/status-toast.svelte";
   import BookReader from "#lib/features/book/book-reader.svelte";
@@ -14,7 +16,7 @@
   import PointReview from "#lib/features/point-review/point-review.svelte";
   import SettingsDialog from "#lib/features/settings/settings-dialog.svelte";
   import YoutubeVideoDetail from "#lib/features/youtube/youtube-video.svelte";
-  import type { PointRetention, YoutubeVideo } from "#lib/types.js";
+  import type { PointRetention } from "#lib/types.js";
 
   const workspace = new LibraryWorkspace();
 
@@ -24,6 +26,75 @@
   let settingsDialogOpen = $state(false);
   let deleteTarget = $state<DeleteTarget | null>(null);
   let epubPicker: HTMLInputElement;
+
+  const navigation = $derived.by<ReaderNavigation | null>(() => {
+    const { preview, podcast, video } = workspace;
+    if (preview) {
+      const cover = workspace.books.find((book) => book.book_id === preview.book_id)?.cover_path;
+
+      return {
+        kind: "book",
+        title: preview.title,
+        subtitle: preview.authors.join("、"),
+        image: cover ? convertFileSrc(cover) : undefined,
+        count: `${preview.chapters.length} 章`,
+        selectionLabel: "选择章节",
+        activeId: workspace.selectedChapter === null ? "overview" : String(workspace.selectedChapter),
+        items: [
+          { id: "overview", title: "全书概览", overview: true, select: () => workspace.selectChapter(null) },
+          ...preview.chapters.map((chapter, index) => ({
+            id: String(index),
+            title: chapter.title,
+            select: () => workspace.selectChapter(index),
+          })),
+        ],
+      };
+    }
+
+    if (podcast) {
+      return {
+        kind: "podcast",
+        title: podcast.show.title,
+        subtitle: podcast.show.author ?? undefined,
+        image: podcast.show.cover_url,
+        count: `${podcast.episodes.length} 期`,
+        selectionLabel: "选择单集",
+        activeId: podcast.episode_id,
+        items: podcast.episodes.map((episode) => ({
+          id: episode.episode_id,
+          title: episode.title,
+          select: () => void workspace.loadPodcast({ episodeId: episode.episode_id }),
+          removal: {
+            label: "删除单集",
+            request: () => (deleteTarget = { kind: "episode", id: episode.episode_id, title: episode.title }),
+          },
+        })),
+      };
+    }
+
+    if (video) {
+      const { channelVideos } = workspace;
+      return {
+        kind: "video",
+        title: video.channel,
+        image: video.channel_avatar_url ?? channelVideos.find((item) => item.channel_avatar_url)?.channel_avatar_url,
+        count: `${channelVideos.length} 部`,
+        selectionLabel: "选择视频",
+        activeId: video.video_id,
+        items: channelVideos.map((item) => ({
+          id: item.video_id,
+          title: item.title,
+          select: () => void workspace.loadYoutube({ videoId: item.video_id }),
+          removal: {
+            label: "删除视频",
+            request: () => (deleteTarget = { kind: "youtube", id: item.video_id, title: item.title }),
+          },
+        })),
+      };
+    }
+
+    return null;
+  });
 
   onMount(() => {
     workspace.init();
@@ -50,10 +121,6 @@
     if (workspace.busy) return;
     deleteTarget = null;
     await workspace.confirmDeleteTarget(target, pointRetention);
-  }
-
-  function requestVideoDelete(video: YoutubeVideo) {
-    deleteTarget = { kind: "youtube", id: video.video_id, title: video.title };
   }
 
   function handleWindowContextMenu(event: MouseEvent) {
@@ -112,43 +179,22 @@
       class="grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] md:grid-cols-[15rem_minmax(0,1fr)] xl:grid-cols-[16rem_minmax(0,1fr)]"
     >
       <ReaderSidebar
-        book={workspace.preview}
-        podcast={workspace.podcast}
-        video={workspace.video}
-        channelVideos={workspace.channelVideos}
-        selectedChapter={workspace.selectedChapter}
+        {navigation}
         reviewActive={workspace.reviewMode}
-        inboxPointCount={workspace.inboxPointCount}
         settings={workspace.settings}
         busy={workspace.busy}
         inert={pointMergeOpen}
         onGoHome={() => workspace.goHome()}
-        onSelectReview={() => workspace.openReview()}
-        onSelectChapter={(index) => workspace.selectChapter(index)}
-        onSelectEpisode={(episodeId) => void workspace.loadPodcast({ episodeId })}
-        onDeleteEpisode={(episode) =>
-          (deleteTarget = { kind: "episode", id: episode.episode_id, title: episode.title })}
-        onSelectVideo={(videoId) => void workspace.loadYoutube({ videoId })}
-        onDeleteVideo={requestVideoDelete}
         onOpenSettings={() => (settingsDialogOpen = true)}
       />
 
       <div class="flex min-h-0 min-w-0 flex-col overflow-hidden">
         <MobileReaderBar
-          book={workspace.preview}
-          podcast={workspace.podcast}
-          video={workspace.video}
-          channelVideos={workspace.channelVideos}
-          selectedChapter={workspace.selectedChapter}
+          {navigation}
           reviewMode={workspace.reviewMode}
-          inboxPointCount={workspace.inboxPointCount}
           busy={workspace.busy}
           inert={pointMergeOpen}
           onGoHome={() => workspace.goHome()}
-          onSelectChapter={(index) => workspace.selectChapter(index)}
-          onSelectEpisode={(episodeId) => void workspace.loadPodcast({ episodeId })}
-          onSelectVideo={(videoId) => void workspace.loadYoutube({ videoId })}
-          onSelectReview={() => workspace.openReview()}
           onOpenSettings={() => (settingsDialogOpen = true)}
         />
 
@@ -180,7 +226,6 @@
               busy={workspace.busy}
               onPlay={(videoId) => workspace.loadYoutubePlayer(videoId)}
               onExtractTranscript={(videoId) => workspace.extractYoutubeTranscript(videoId)}
-              onDelete={requestVideoDelete}
             />
           {/key}
         {:else if workspace.podcast}
