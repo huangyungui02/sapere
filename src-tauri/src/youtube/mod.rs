@@ -1,3 +1,4 @@
+mod channel;
 mod player;
 mod transcript;
 
@@ -11,24 +12,35 @@ use surrealdb::types::SurrealValue;
 
 use crate::podcast::TranscriptSegment;
 
+pub(crate) use channel::fetch_channel_avatar;
 pub(crate) use player::YoutubePlayer;
 pub(crate) use transcript::read_transcript;
 
 const HOST: &str = "www.youtube.com";
 const MAX_PAGE_BYTES: usize = 8 * 1024 * 1024;
 
-#[derive(Serialize, SurrealValue)]
+#[derive(Clone, Serialize, SurrealValue)]
 #[surreal(crate = "surrealdb::types")]
 pub(crate) struct YoutubeVideo {
     pub(crate) video_id: String,
     pub(crate) title: String,
-    channel: String,
-    description: String,
+    pub(crate) channel: String,
+    pub(crate) channel_id: String,
+    pub(crate) channel_avatar_url: Option<String>,
+    pub(crate) description: String,
     pub(crate) transcript: Option<Vec<TranscriptSegment>>,
 }
 
 pub(crate) fn is_video_id(id: &str) -> bool {
     id.len() == 11
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+}
+
+fn is_channel_id(id: &str) -> bool {
+    id.len() == 24
+        && id.starts_with("UC")
         && id
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
@@ -69,18 +81,23 @@ pub(crate) fn watch_url(id: &str) -> String {
 }
 
 pub(crate) async fn fetch(id: String) -> Result<YoutubeVideo, String> {
+    let page = fetch_page(&watch_url(&id), Duration::from_secs(20), Policy::none()).await?;
+    parse_video(id, &page)
+}
+
+async fn fetch_page(url: &str, timeout: Duration, redirects: Policy) -> Result<String, String> {
     let client = Client::builder()
-        .timeout(Duration::from_secs(20))
-        .redirect(Policy::none())
+        .timeout(timeout)
+        .redirect(redirects)
         .user_agent("Sapere")
         .build()
         .map_err(|error| format!("无法连接 YouTube：{error}"))?;
     let mut response = client
-        .get(watch_url(&id))
+        .get(url)
         .send()
         .await
         .and_then(reqwest::Response::error_for_status)
-        .map_err(|error| format!("无法读取 YouTube 视频：{error}"))?;
+        .map_err(|error| format!("无法读取 YouTube 页面：{error}"))?;
     let mut page = Vec::new();
     while let Some(chunk) = response
         .chunk()
@@ -88,11 +105,11 @@ pub(crate) async fn fetch(id: String) -> Result<YoutubeVideo, String> {
         .map_err(|_| "读取 YouTube 视频页面时连接中断。")?
     {
         if page.len() + chunk.len() > MAX_PAGE_BYTES {
-            return Err("YouTube 视频页面超出大小限制。".into());
+            return Err("YouTube 页面超出大小限制。".into());
         }
         page.extend_from_slice(&chunk);
     }
-    parse_video(id, &String::from_utf8_lossy(&page))
+    Ok(String::from_utf8_lossy(&page).into_owned())
 }
 
 fn parse_video(id: String, page: &str) -> Result<YoutubeVideo, String> {
@@ -145,6 +162,26 @@ fn parse_video(id: String, page: &str) -> Result<YoutubeVideo, String> {
     let (Some(title), Some(channel)) = (title, channel) else {
         return Err("无法从 YouTube 读取视频标题和频道。请确认视频可公开访问后重试。".into());
     };
+    let channel_id = field("channelId")
+        .filter(|id| is_channel_id(id))
+        .or_else(|| page_meta("meta[itemprop='channelId']").filter(|id| is_channel_id(id)))
+        .or_else(|| {
+            if !matching_meta {
+                return None;
+            }
+            let href = doc
+                .select_single("[itemprop='author'] [itemprop='url']")
+                .attr("href")?;
+            let url = Url::parse(&watch_url(&id)).ok()?.join(&href).ok()?;
+            if !matches!(url.scheme(), "http" | "https")
+                || !matches!(url.host_str(), Some(HOST | "youtube.com"))
+            {
+                return None;
+            }
+            let id = url.path().trim_end_matches('/').strip_prefix("/channel/")?;
+            is_channel_id(id).then(|| id.to_owned())
+        })
+        .ok_or("无法识别该视频所属的 YouTube 频道。")?;
     let description = details
         .and_then(|details| details["shortDescription"].as_str())
         .map(|description| description.trim().to_owned())
@@ -155,6 +192,8 @@ fn parse_video(id: String, page: &str) -> Result<YoutubeVideo, String> {
         video_id: id,
         title,
         channel,
+        channel_id,
+        channel_avatar_url: None,
         description,
         transcript: None,
     })
@@ -193,13 +232,20 @@ mod tests {
             <meta property="og:description" content="摘要">
             <script>var ytInitialPlayerResponse = {
                 "videoDetails":{"videoId":"M7lc1UVf-VE","title":"示例","author":"频道",
+                "channelId":"UCabcdefghijklmnopqrstuv",
                 "shortDescription":"完整简介\n第二行"}
             }; someOtherScript();</script>"#;
         let video = parse_video(id.into(), page).unwrap();
         assert_eq!(video.title, "示例");
         assert_eq!(video.channel, "频道");
+        assert_eq!(video.channel_id, "UCabcdefghijklmnopqrstuv");
         assert_eq!(video.description, "完整简介\n第二行");
         assert!(parse_video("dQw4w9WgXcQ".into(), page).is_err());
+        let no_channel_id = page.replace("UCabcdefghijklmnopqrstuv", "");
+        assert!(matches!(
+            parse_video(id.into(), &no_channel_id),
+            Err(error) if error.contains("无法识别该视频所属的 YouTube 频道")
+        ));
     }
 
     #[test]
@@ -208,10 +254,14 @@ mod tests {
             <link rel="canonical" href="https://www.youtube.com/watch?v=M7lc1UVf-VE">
             <meta property="og:title" content="示例">
             <meta property="og:description" content="页面简介">
-            <span itemprop="author"><link itemprop="name" content="频道"></span>"#;
+            <span itemprop="author">
+                <link itemprop="name" content="频道">
+                <link itemprop="url" href="http://www.youtube.com/channel/UCabcdefghijklmnopqrstuv">
+            </span>"#;
         let video = parse_video("M7lc1UVf-VE".into(), page).unwrap();
         assert_eq!(video.title, "示例");
         assert_eq!(video.channel, "频道");
+        assert_eq!(video.channel_id, "UCabcdefghijklmnopqrstuv");
         assert_eq!(video.description, "页面简介");
         assert!(parse_video("dQw4w9WgXcQ".into(), page).is_err());
     }

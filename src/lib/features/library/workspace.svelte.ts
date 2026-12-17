@@ -33,6 +33,14 @@ export class LibraryWorkspace {
   selectedChapter = $state<number | null>(null);
   pending = $state<string | null>(null);
   notice = $state("");
+  private youtubeAvatarLookups = new Set<string>();
+
+  channelVideos = $derived.by(() => {
+    const current = this.video;
+    if (!current) return [];
+    const videos = this.videos.filter((video) => video.channel_id === current.channel_id);
+    return videos.some((video) => video.video_id === current.video_id) ? videos : [...videos, current];
+  });
 
   inDetailView = $derived(Boolean(this.reviewMode || this.preview || this.podcast || this.video));
   inboxPointCount = $derived(
@@ -67,6 +75,19 @@ export class LibraryWorkspace {
 
   async refreshVideos() {
     this.videos = await invoke<YoutubeVideo[]>("list_youtube_videos");
+    void this.fillYoutubeChannelAvatars(this.videos);
+  }
+
+  private async fillYoutubeChannelAvatars(videos: YoutubeVideo[]) {
+    for (const { channel_id: channelId, channel_avatar_url: avatarUrl } of videos) {
+      if (avatarUrl || this.youtubeAvatarLookups.has(channelId)) continue;
+      this.youtubeAvatarLookups.add(channelId);
+      const url = await invoke<string | null>("youtube_channel_avatar", { channelId }).catch(() => null);
+      if (!url) continue;
+      this.videos = this.videos.map((video) =>
+        video.channel_id === channelId ? { ...video, channel_avatar_url: url } : video,
+      );
+    }
   }
 
   async refreshPoints() {

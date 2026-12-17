@@ -1,5 +1,6 @@
 mod books;
 mod content_chat;
+mod migrations;
 mod podcasts;
 mod points;
 mod settings;
@@ -21,8 +22,6 @@ use surrealdb::{
     types::{QueryError, RecordId},
 };
 use tauri::async_runtime::Mutex;
-
-use crate::providers::gemini::EMBEDDING_DIMENSIONS;
 
 pub use books::{BookListItem, BookPreview};
 pub(crate) use content_chat::ContentChatSource;
@@ -70,29 +69,7 @@ impl Library {
             .use_db(database)
             .await
             .map_err(database_error)?;
-        db.query(format!(
-            "DEFINE TABLE IF NOT EXISTS book;
-             DEFINE TABLE IF NOT EXISTS chapter;
-             DEFINE TABLE IF NOT EXISTS podcast;
-             DEFINE TABLE IF NOT EXISTS episode;
-             DEFINE TABLE IF NOT EXISTS youtube_video;
-             DEFINE TABLE IF NOT EXISTS point;
-             DEFINE TABLE IF NOT EXISTS setting;
-             DEFINE FIELD IF NOT EXISTS book ON chapter TYPE record<book>;
-             DEFINE FIELD IF NOT EXISTS podcast ON episode TYPE record<podcast>;
-             DEFINE FIELD OVERWRITE source ON point TYPE option<record<chapter | episode>>;
-             DEFINE FIELD IF NOT EXISTS merged_into ON point TYPE option<record<point>>;
-             DEFINE INDEX IF NOT EXISTS chapter_book_number ON chapter FIELDS book, number UNIQUE;
-             DEFINE INDEX IF NOT EXISTS episode_podcast ON episode FIELDS podcast;
-             DEFINE INDEX IF NOT EXISTS point_source_position ON point FIELDS source, position UNIQUE;
-             DEFINE INDEX IF NOT EXISTS point_status ON point FIELDS status;
-             DEFINE INDEX IF NOT EXISTS point_merged_into ON point FIELDS merged_into;
-             DEFINE INDEX IF NOT EXISTS point_embedding_hnsw ON point FIELDS embedding
-                 HNSW DIMENSION {EMBEDDING_DIMENSIONS} DIST COSINE TYPE F32;"
-        ))
-        .await
-        .and_then(|response| response.check())
-        .map_err(database_error)?;
+        migrations::run(&db).await?;
         Ok(Self {
             db,
             books: root.join("books"),
@@ -138,7 +115,7 @@ impl Library {
     }
 }
 
-async fn write_point_transaction<F>(query: impl Fn() -> F) -> Result<(), String>
+async fn write_transaction<F>(query: impl Fn() -> F) -> Result<(), String>
 where
     F: IntoFuture<Output = Result<IndexedResults, surrealdb::Error>>,
 {

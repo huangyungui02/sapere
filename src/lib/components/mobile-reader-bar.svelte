@@ -1,11 +1,13 @@
 <script lang="ts">
   import { ArrowLeft, Layers, Settings } from "@lucide/svelte";
   import { Button } from "#lib/components/ui/button/index.js";
-  import type { BookPreview, PodcastItem } from "#lib/types.js";
+  import type { BookPreview, PodcastItem, YoutubeVideo } from "#lib/types.js";
 
   let {
     book,
     podcast,
+    video,
+    channelVideos,
     selectedChapter,
     reviewMode,
     inboxPointCount,
@@ -14,11 +16,14 @@
     onGoHome,
     onSelectChapter,
     onSelectEpisode,
+    onSelectVideo,
     onSelectReview,
     onOpenSettings,
   }: {
     book: BookPreview | null;
     podcast: PodcastItem | null;
+    video: YoutubeVideo | null;
+    channelVideos: YoutubeVideo[];
     selectedChapter: number | null;
     reviewMode: boolean;
     inboxPointCount: number;
@@ -27,9 +32,17 @@
     onGoHome: () => void;
     onSelectChapter: (index: number | null) => void;
     onSelectEpisode: (episodeId: string) => void;
+    onSelectVideo: (videoId: string) => void;
     onSelectReview: () => void;
     onOpenSettings: () => void;
   } = $props();
+
+  const mediaItems = $derived(
+    podcast
+      ? podcast.episodes.map((item) => ({ id: item.episode_id, title: item.title }))
+      : channelVideos.map((item) => ({ id: item.video_id, title: item.title })),
+  );
+  const mediaLabel = $derived(podcast ? "选择单集" : "选择视频");
 </script>
 
 <div class="flex shrink-0 items-center justify-between gap-2 border-b bg-muted/35 px-3 py-2 md:hidden" {inert}>
@@ -57,19 +70,23 @@
           <option value={index}>{item.title}</option>
         {/each}
       </select>
-    {:else if podcast}
+    {:else if podcast || video}
       <select
-        aria-label="选择单集"
+        aria-label={mediaLabel}
         class="h-8 min-w-0 flex-1 truncate rounded-md border border-input bg-background px-2 text-sm focus-visible:outline-2 focus-visible:outline-ring"
-        value={reviewMode ? "" : podcast.episode_id}
+        value={reviewMode ? "" : podcast?.episode_id ?? video?.video_id}
         disabled={busy}
-        onchange={(event) => onSelectEpisode(event.currentTarget.value)}
+        onchange={(event) => {
+          const value = event.currentTarget.value;
+          if (podcast) onSelectEpisode(value);
+          else onSelectVideo(value);
+        }}
       >
         {#if reviewMode}
-          <option value="" disabled>选择单集</option>
+          <option value="" disabled>{mediaLabel}</option>
         {/if}
-        {#each podcast.episodes as item (item.episode_id)}
-          <option value={item.episode_id}>{item.title}</option>
+        {#each mediaItems as item (item.id)}
+          <option value={item.id}>{item.title}</option>
         {/each}
       </select>
     {/if}

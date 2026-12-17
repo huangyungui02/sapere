@@ -14,7 +14,7 @@
   import PointReview from "#lib/features/point-review/point-review.svelte";
   import SettingsDialog from "#lib/features/settings/settings-dialog.svelte";
   import YoutubeVideoDetail from "#lib/features/youtube/youtube-video.svelte";
-  import type { PointRetention } from "#lib/types.js";
+  import type { PointRetention, YoutubeVideo } from "#lib/types.js";
 
   const workspace = new LibraryWorkspace();
 
@@ -50,6 +50,10 @@
     if (workspace.busy) return;
     deleteTarget = null;
     await workspace.confirmDeleteTarget(target, pointRetention);
+  }
+
+  function requestVideoDelete(video: YoutubeVideo) {
+    deleteTarget = { kind: "youtube", id: video.video_id, title: video.title };
   }
 
   function handleWindowContextMenu(event: MouseEvent) {
@@ -102,8 +106,6 @@
       onDeleteBook={(book) => (deleteTarget = { kind: "book", id: book.book_id, title: book.title })}
       onDeletePodcast={(show) =>
         (deleteTarget = { kind: "podcast", id: show.podcast_id, title: show.title })}
-      onDeleteYoutube={(item) =>
-        (deleteTarget = { kind: "youtube", id: item.video_id, title: item.title })}
     />
   {:else}
     <div
@@ -112,6 +114,8 @@
       <ReaderSidebar
         book={workspace.preview}
         podcast={workspace.podcast}
+        video={workspace.video}
+        channelVideos={workspace.channelVideos}
         selectedChapter={workspace.selectedChapter}
         reviewActive={workspace.reviewMode}
         inboxPointCount={workspace.inboxPointCount}
@@ -124,6 +128,8 @@
         onSelectEpisode={(episodeId) => void workspace.loadPodcast({ episodeId })}
         onDeleteEpisode={(episode) =>
           (deleteTarget = { kind: "episode", id: episode.episode_id, title: episode.title })}
+        onSelectVideo={(videoId) => void workspace.loadYoutube({ videoId })}
+        onDeleteVideo={requestVideoDelete}
         onOpenSettings={() => (settingsDialogOpen = true)}
       />
 
@@ -131,6 +137,8 @@
         <MobileReaderBar
           book={workspace.preview}
           podcast={workspace.podcast}
+          video={workspace.video}
+          channelVideos={workspace.channelVideos}
           selectedChapter={workspace.selectedChapter}
           reviewMode={workspace.reviewMode}
           inboxPointCount={workspace.inboxPointCount}
@@ -139,6 +147,7 @@
           onGoHome={() => workspace.goHome()}
           onSelectChapter={(index) => workspace.selectChapter(index)}
           onSelectEpisode={(episodeId) => void workspace.loadPodcast({ episodeId })}
+          onSelectVideo={(videoId) => void workspace.loadYoutube({ videoId })}
           onSelectReview={() => workspace.openReview()}
           onOpenSettings={() => (settingsDialogOpen = true)}
         />
@@ -171,6 +180,7 @@
               busy={workspace.busy}
               onPlay={(videoId) => workspace.loadYoutubePlayer(videoId)}
               onExtractTranscript={(videoId) => workspace.extractYoutubeTranscript(videoId)}
+              onDelete={requestVideoDelete}
             />
           {/key}
         {:else if workspace.podcast}

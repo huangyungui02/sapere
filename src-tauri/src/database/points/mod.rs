@@ -13,7 +13,7 @@ use crate::{
     providers::gemini::{ChatTurn, GeminiClient, ThinkingLevel, thinking_levels_for_model},
 };
 
-use super::{Library, database_error, write_point_transaction};
+use super::{Library, database_error, write_transaction};
 
 mod merges;
 pub(crate) use merges::{MergedPointDeletion, PointChanges};
@@ -221,7 +221,7 @@ impl Library {
         let embeddings = point_embeddings(api_key, points).await;
         let _access = self.access.lock().await;
         let created_at = now_millis();
-        write_point_transaction(|| {
+        write_transaction(|| {
             self.db
                 .query(
                     "BEGIN;

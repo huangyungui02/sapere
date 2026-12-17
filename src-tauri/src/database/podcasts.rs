@@ -10,7 +10,7 @@ use crate::podcast::{
 };
 
 use super::{
-    Library, PointRetention, database_error, points::DETACH_POINT_SOURCES, write_point_transaction,
+    Library, PointRetention, database_error, points::DETACH_POINT_SOURCES, write_transaction,
 };
 
 #[derive(Clone, Serialize, SurrealValue)]
@@ -351,7 +351,7 @@ impl Library {
             .map_err(database_error)?;
         let podcast = podcast.ok_or("书库中没有这期播客。")?;
         let delete_points = point_retention.delete_statement();
-        write_point_transaction(|| {
+        write_transaction(|| {
             self.db
                 .query(format!(
                     "BEGIN;
@@ -382,7 +382,7 @@ impl Library {
         let _import = self.podcast_import.lock().await;
         let _access = self.access.lock().await;
         let delete_points = point_retention.delete_statement();
-        write_point_transaction(|| {
+        write_transaction(|| {
             self.db
                 .query(format!(
                     "BEGIN;

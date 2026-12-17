@@ -103,7 +103,7 @@ impl Library {
         let point_id = Uuid::new_v4().to_string();
         let merged = RecordId::new("point", point_id.clone());
         let timestamp = now_millis();
-        write_point_transaction(|| {
+        write_transaction(|| {
             self.db
                 .query(
                     "BEGIN;
@@ -166,7 +166,7 @@ impl Library {
             }
         }
         let timestamp = now_millis();
-        write_point_transaction(|| {
+        write_transaction(|| {
             self.db
                 .query(
                     "BEGIN;

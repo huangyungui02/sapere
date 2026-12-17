@@ -291,6 +291,14 @@ pub(crate) async fn list_youtube_videos(
 }
 
 #[tauri::command]
+pub(crate) async fn youtube_channel_avatar(
+    channel_id: String,
+    library: State<'_, Library>,
+) -> Result<Option<String>, String> {
+    library.youtube_channel_avatar(channel_id).await
+}
+
+#[tauri::command]
 pub(crate) async fn import_youtube_video(
     url: String,
     library: State<'_, Library>,

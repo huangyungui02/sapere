@@ -15,7 +15,7 @@ use crate::epub::{
 };
 
 use super::{
-    Library, PointRetention, database_error, points::DETACH_POINT_SOURCES, write_point_transaction,
+    Library, PointRetention, database_error, points::DETACH_POINT_SOURCES, write_transaction,
 };
 
 #[derive(Clone, Serialize, SurrealValue)]
@@ -277,7 +277,7 @@ impl Library {
         validate_id(book_id)?;
         let _access = self.access.lock().await;
         let delete_points = point_retention.delete_statement();
-        write_point_transaction(|| {
+        write_transaction(|| {
             self.db
                 .query(format!(
                     "BEGIN;

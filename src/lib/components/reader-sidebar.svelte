@@ -2,11 +2,13 @@
   import { ArrowLeft, Layers, List, Settings, Sparkles, Trash2 } from "@lucide/svelte";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as ContextMenu from "#lib/components/ui/context-menu/index.js";
-  import type { BookPreview, EpisodeListItem, PodcastItem, SettingsView } from "#lib/types.js";
+  import type { BookPreview, EpisodeListItem, PodcastItem, SettingsView, YoutubeVideo } from "#lib/types.js";
 
   let {
     book,
     podcast,
+    video,
+    channelVideos,
     selectedChapter,
     reviewActive,
     inboxPointCount,
@@ -18,10 +20,14 @@
     onSelectChapter,
     onSelectEpisode,
     onDeleteEpisode,
+    onSelectVideo,
+    onDeleteVideo,
     onOpenSettings,
   }: {
     book: BookPreview | null;
     podcast: PodcastItem | null;
+    video: YoutubeVideo | null;
+    channelVideos: YoutubeVideo[];
     selectedChapter: number | null;
     reviewActive: boolean;
     inboxPointCount: number;
@@ -33,6 +39,8 @@
     onSelectChapter: (index: number | null) => void;
     onSelectEpisode: (episodeId: string) => void;
     onDeleteEpisode: (episode: EpisodeListItem) => void;
+    onSelectVideo: (videoId: string) => void;
+    onDeleteVideo: (video: YoutubeVideo) => void;
     onOpenSettings: () => void;
   } = $props();
 
@@ -41,6 +49,23 @@
   );
   const activeChapterNumber = $derived(
     book && selectedChapter !== null ? book.chapters[selectedChapter]?.number : undefined,
+  );
+  const mediaTitle = $derived(podcast?.show.title ?? video?.channel);
+  const activeMediaId = $derived(podcast?.episode_id ?? video?.video_id);
+  const mediaItems = $derived(
+    podcast
+      ? podcast.episodes.map((item) => ({
+          id: item.episode_id,
+          title: item.title,
+          select: () => onSelectEpisode(item.episode_id),
+          remove: () => onDeleteEpisode(item),
+        }))
+      : channelVideos.map((item) => ({
+          id: item.video_id,
+          title: item.title,
+          select: () => onSelectVideo(item.video_id),
+          remove: () => onDeleteVideo(item),
+        })),
   );
 </script>
 
@@ -119,20 +144,20 @@
         {/each}
       </ul>
     </nav>
-  {:else if podcast}
+  {:else if mediaTitle}
     <div class="flex min-w-0 shrink-0 items-center justify-between gap-2 px-4 py-3">
-      <h2 id="episodes-title" class="truncate text-xs font-semibold" title={podcast.show.title}>
-        {podcast.show.title}
+      <h2 id="media-list-title" class="truncate text-xs font-semibold" title={mediaTitle}>
+        {mediaTitle}
       </h2>
-      <span class="shrink-0 text-xs tabular-nums text-muted-foreground">{podcast.episodes.length} 期</span>
+      <span class="shrink-0 text-xs tabular-nums text-muted-foreground">{mediaItems.length} {podcast ? "期" : "部"}</span>
     </div>
     <nav
       class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2.5 pb-3"
-      aria-labelledby="episodes-title"
+      aria-labelledby="media-list-title"
     >
       <ul class="flex flex-col gap-1">
-        {#each podcast.episodes as item (item.episode_id)}
-          {@const selected = !reviewActive && item.episode_id === podcast.episode_id}
+        {#each mediaItems as item (item.id)}
+          {@const selected = !reviewActive && item.id === activeMediaId}
           <li>
             <ContextMenu.Root>
               <ContextMenu.Trigger class="block w-full">
@@ -142,7 +167,7 @@
                   aria-current={selected ? "true" : undefined}
                   disabled={busy}
                   title={item.title}
-                  onclick={() => onSelectEpisode(item.episode_id)}
+                  onclick={item.select}
                 >
                   <span class="line-clamp-2 wrap-anywhere">{item.title}</span>
                 </Button>
@@ -151,10 +176,10 @@
                 <ContextMenu.Item
                   variant="destructive"
                   disabled={busy}
-                  onSelect={() => onDeleteEpisode(item)}
+                  onSelect={item.remove}
                 >
                   <Trash2 aria-hidden="true" />
-                  删除单集
+                  {podcast ? "删除单集" : "删除视频"}
                 </ContextMenu.Item>
               </ContextMenu.Content>
             </ContextMenu.Root>

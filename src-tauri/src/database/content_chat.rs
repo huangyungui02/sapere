@@ -177,7 +177,7 @@ impl Library {
                 "SELECT title, podcast.title AS parent_title, transcript, chat_messages FROM ONLY $record;"
             }
             ContentChatSource::Video { .. } => {
-                "SELECT title, channel AS parent_title, transcript, chat_messages FROM ONLY $record;"
+                "SELECT title, channel_ref.name AS parent_title, transcript, chat_messages FROM ONLY $record;"
             }
         };
         let context: Option<ContentContext> = self
@@ -229,7 +229,8 @@ mod tests {
                  CREATE chapter:chapter SET book = book:book, number = 2, title = '章节', markdown = '# 章节原文';
                  CREATE podcast:show SET title = '节目';
                  CREATE episode:0123456789abcdef01234567 SET podcast = podcast:show, title = '单集', transcript = [{start_secs: 60, text: '播客原文'}];
-                 CREATE youtube_video:M7lc1UVf_VE SET title = '视频', channel = '频道';",
+                 CREATE youtube_channel:channel SET name = '频道';
+                 CREATE youtube_video:M7lc1UVf_VE SET title = '视频', channel_ref = youtube_channel:channel;",
             ).await.unwrap().check().unwrap();
 
             let chapter = ContentChatSource::Chapter { book_id: "book".into(), number: 2 };
@@ -246,6 +247,10 @@ mod tests {
             let podcast_context = library.load_content_context(&podcast, podcast_record).await.unwrap();
             assert_eq!(podcast_context.parent_title.as_deref(), Some("节目"));
             assert_eq!(format_transcript(&podcast_context.transcript.unwrap()), "01:00 播客原文");
+
+            let video_record = library.content_chat_record(&video).await.unwrap();
+            let video_context = library.load_content_context(&video, video_record).await.unwrap();
+            assert_eq!(video_context.parent_title.as_deref(), Some("频道"));
 
             let error = library.chat_with_content(&video, "原文讲了什么？", None, None, |_| {}).await.unwrap_err();
             assert_eq!(error, "请先提取文字稿，再开始 AI 对话。");

@@ -22,7 +22,6 @@
     onSelectYoutube,
     onDeleteBook,
     onDeletePodcast,
-    onDeleteYoutube,
   }: {
     books: Book[];
     podcasts: PodcastMetadata[];
@@ -40,10 +39,34 @@
     onSelectYoutube: (videoId: string) => void;
     onDeleteBook: (book: Book) => void;
     onDeletePodcast: (podcast: PodcastMetadata) => void;
-    onDeleteYoutube: (video: YoutubeVideo) => void;
   } = $props();
 
   let failedCovers = $state<Record<string, true>>({});
+
+  const youtubeChannels = $derived.by(() => {
+    const channels = new Map<string, {
+      id: string;
+      name: string;
+      avatarUrl: string | null;
+      firstVideoId: string;
+      count: number;
+    }>();
+    for (const video of videos) {
+      const channel = channels.get(video.channel_id);
+      if (channel) {
+        channel.count += 1;
+      } else {
+        channels.set(video.channel_id, {
+          id: video.channel_id,
+          name: video.channel,
+          avatarUrl: video.channel_avatar_url,
+          firstVideoId: video.video_id,
+          count: 1,
+        });
+      }
+    }
+    return [...channels.values()].sort((left, right) => left.name.localeCompare(right.name));
+  });
 
   const hasGeminiKey = $derived(
     Boolean(settings?.has_saved_gemini_api_key || settings?.has_env_gemini_api_key),
@@ -288,57 +311,42 @@
           {#if videos.length}
             <section aria-labelledby="shelf-videos-title" class="flex flex-col gap-4">
               <div class="flex items-baseline justify-between">
-                <h2 id="shelf-videos-title" class="text-sm font-semibold">YouTube 视频</h2>
+                <h2 id="shelf-videos-title" class="text-sm font-semibold">YouTube 创作者</h2>
                 <span class="text-xs tabular-nums text-muted-foreground">{videos.length} 部</span>
               </div>
 
               <ul class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {#each videos as video (video.video_id)}
+                {#each youtubeChannels as channel (channel.id)}
                   <li>
-                    <ContextMenu.Root>
-                      <ContextMenu.Trigger class="block w-full">
-                        <button
-                          type="button"
-                          disabled={busy}
-                          title={video.title}
-                          onclick={() => onSelectYoutube(video.video_id)}
-                          class="flex w-full items-center gap-3.5 rounded-xl border border-border/80 bg-card p-3 text-left transition-colors hover:bg-accent/50 focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50"
-                        >
-                          <div class="grid aspect-video w-24 shrink-0 place-items-center overflow-hidden rounded-lg border border-border/60 bg-muted/60 text-muted-foreground">
-                            {#if !failedCovers[video.video_id]}
-                              <img
-                                src={`https://i.ytimg.com/vi/${video.video_id}/mqdefault.jpg`}
-                                alt=""
-                                loading="lazy"
-                                class="size-full object-cover"
-                                onerror={() => markCoverFailed(video.video_id)}
-                              />
-                            {:else}
-                              <Video size={20} aria-hidden="true" />
-                            {/if}
-                          </div>
-                          <div class="min-w-0 flex-1">
-                            <p class="line-clamp-2 text-sm font-medium leading-snug wrap-anywhere">
-                              {video.title}
-                            </p>
-                            <p class="mt-1 truncate text-xs text-muted-foreground">{video.channel}</p>
-                          </div>
-                        </button>
-                      </ContextMenu.Trigger>
-                      <ContextMenu.Content>
-                        <ContextMenu.Item
-                          variant="destructive"
-                          disabled={busy}
-                          onSelect={() => onDeleteYoutube(video)}
-                        >
-                          <Trash2 aria-hidden="true" />
-                          删除视频
-                        </ContextMenu.Item>
-                      </ContextMenu.Content>
-                    </ContextMenu.Root>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      title={channel.name}
+                      onclick={() => onSelectYoutube(channel.firstVideoId)}
+                      class="flex w-full items-center gap-3.5 rounded-xl border border-border/80 bg-card p-3 text-left transition-colors hover:bg-accent/50 focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50"
+                    >
+                      <div class="grid size-14 shrink-0 place-items-center overflow-hidden rounded-lg border border-border/60 bg-muted/60 text-muted-foreground">
+                        {#if channel.avatarUrl && !failedCovers[channel.avatarUrl]}
+                          <img
+                            src={channel.avatarUrl}
+                            alt=""
+                            loading="lazy"
+                            class="size-full object-cover"
+                            onerror={() => channel.avatarUrl && markCoverFailed(channel.avatarUrl)}
+                          />
+                        {:else}
+                          <Video size={20} aria-hidden="true" />
+                        {/if}
+                      </div>
+                      <div class="min-w-0 flex-1">
+                        <p class="line-clamp-2 text-sm font-medium leading-snug wrap-anywhere">{channel.name}</p>
+                        <p class="mt-1 text-xs text-muted-foreground">{channel.count} 部视频</p>
+                      </div>
+                    </button>
                   </li>
                 {/each}
               </ul>
+
             </section>
           {/if}
         </div>

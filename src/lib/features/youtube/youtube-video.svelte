@@ -1,15 +1,17 @@
 <script lang="ts">
-  import { Play } from "@lucide/svelte";
+  import { Play, Trash2 } from "@lucide/svelte";
+  import { Button } from "#lib/components/ui/button/index.js";
   import ReaderPanel from "#lib/features/content-chat/reader-panel.svelte";
   import ReaderPanelToggle from "#lib/features/content-chat/reader-panel-toggle.svelte";
   import type { GeminiModelInfo, YoutubeVideo } from "#lib/types.js";
 
-  let { video, models, busy, onPlay, onExtractTranscript }: {
+  let { video, models, busy, onPlay, onExtractTranscript, onDelete }: {
     video: YoutubeVideo;
     models: GeminiModelInfo[];
     busy: boolean;
     onPlay: (videoId: string) => Promise<string | null>;
     onExtractTranscript: (videoId: string) => void;
+    onDelete: (video: YoutubeVideo) => void;
   } = $props();
 
   let thumbnailFailed = $state(false);
@@ -39,11 +41,16 @@
           <h1 class="text-2xl font-semibold tracking-tight wrap-anywhere sm:text-3xl">{video.title}</h1>
           <p class="mt-2 text-sm text-muted-foreground">{video.channel}</p>
         </div>
-        <ReaderPanelToggle
-          panelId="video-reader-panel"
-          expanded={panelExpanded}
-          onToggle={() => (panelExpanded = !panelExpanded)}
-        />
+        <div class="flex items-center gap-2">
+          <Button variant="ghost" size="icon" disabled={busy} aria-label="删除视频" title="删除视频" onclick={() => onDelete(video)}>
+            <Trash2 aria-hidden="true" />
+          </Button>
+          <ReaderPanelToggle
+            panelId="video-reader-panel"
+            expanded={panelExpanded}
+            onToggle={() => (panelExpanded = !panelExpanded)}
+          />
+        </div>
       </header>
 
       {#if playerUrl}

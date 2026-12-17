@@ -44,6 +44,7 @@ pub fn run() {
             commands::list_podcasts,
             commands::import_youtube_video,
             commands::list_youtube_videos,
+            commands::youtube_channel_avatar,
             commands::open_youtube_video,
             commands::delete_youtube_video,
             commands::youtube_player_url,
