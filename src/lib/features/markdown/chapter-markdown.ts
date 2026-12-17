@@ -14,7 +14,7 @@ function escapeAttr(value: string): string {
     .replaceAll(">", "&gt;");
 }
 
-export function renderMarkdown(markdown: string, directory: string): string {
+export function renderChapterMarkdown(markdown: string, directory: string): string {
   const base = directory.replace(/[\\/]+$/, "");
   const renderer: RendererObject = {
     html() {

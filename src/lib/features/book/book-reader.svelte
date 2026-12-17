@@ -3,7 +3,7 @@
   import { Button } from "#lib/components/ui/button/index.js";
   import ReaderPanel from "#lib/features/content-chat/reader-panel.svelte";
   import ReaderPanelToggle from "#lib/features/content-chat/reader-panel-toggle.svelte";
-  import { renderMarkdown } from "#lib/markdown.js";
+  import { renderChapterMarkdown } from "#lib/features/markdown/chapter-markdown.js";
   import type { BookPreview, GeminiModelInfo } from "#lib/types.js";
 
   let {
@@ -40,7 +40,7 @@
     }),
   );
   const renderedHtml = $derived(
-    chapter ? renderMarkdown(chapter.markdown, book.directory) : "",
+    chapter ? renderChapterMarkdown(chapter.markdown, book.directory) : "",
   );
   const hideChapterHeading = $derived(
     Boolean(chapter && markdownStartsWithTitle(chapter.markdown, chapter.title)),

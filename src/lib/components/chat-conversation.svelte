@@ -1,7 +1,6 @@
 <script lang="ts">
-  import { Streamdown } from "svelte-streamdown";
-  import Math from "svelte-streamdown/math";
   import { Spinner } from "#lib/components/ui/spinner/index.js";
+  import ChatMarkdown from "#lib/features/markdown/chat-markdown.svelte";
   import type { PointMessage } from "#lib/types.js";
 
   let {
@@ -19,20 +18,6 @@
   } = $props();
 </script>
 
-{#snippet assistantReply(content: string, complete: boolean)}
-  <Streamdown
-    {content}
-    static={complete}
-    baseTheme="shadcn"
-    components={{ math: Math }}
-    katexConfig={{ output: "htmlAndMathml", throwOnError: false }}
-    class="min-w-0 px-1 text-[0.9375rem]/7 wrap-anywhere"
-    allowedLinkPrefixes={["https://", "http://", "mailto:"]}
-    allowedImagePrefixes={[]}
-    blockedLink="label"
-  />
-{/snippet}
-
 <section aria-label={label} class="flex flex-col gap-5 pb-2">
   {#each messages as msg, idx (`${msg.created_at}:${idx}`)}
     {#if msg.role === "user"}
@@ -44,7 +29,7 @@
         </div>
       </div>
     {:else}
-      {@render assistantReply(msg.content, true)}
+      <ChatMarkdown content={msg.content} complete />
     {/if}
   {/each}
 
@@ -57,7 +42,7 @@
       </div>
     </div>
     {#if streamingReply}
-      {@render assistantReply(streamingReply, false)}
+      <ChatMarkdown content={streamingReply} complete={false} />
     {:else}
       <div class="flex items-center gap-2 px-1 py-1 text-sm text-muted-foreground">
         <Spinner class="size-4" />
