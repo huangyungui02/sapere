@@ -177,7 +177,7 @@ impl Library {
                 "SELECT title, podcast.title AS parent_title, transcript, chat_messages FROM ONLY $record;"
             }
             ContentChatSource::Video { .. } => {
-                "SELECT title, channel_ref.name AS parent_title, transcript, chat_messages FROM ONLY $record;"
+                "SELECT title, channel.name AS parent_title, transcript, chat_messages FROM ONLY $record;"
             }
         };
         let context: Option<ContentContext> = self
@@ -230,7 +230,7 @@ mod tests {
                  CREATE podcast:show SET title = '节目';
                  CREATE episode:0123456789abcdef01234567 SET podcast = podcast:show, title = '单集', transcript = [{start_secs: 60, text: '播客原文'}];
                  CREATE youtube_channel:channel SET name = '频道';
-                 CREATE youtube_video:M7lc1UVf_VE SET title = '视频', channel_ref = youtube_channel:channel;",
+                 CREATE youtube_video:M7lc1UVf_VE SET title = '视频', channel = youtube_channel:channel;",
             ).await.unwrap().check().unwrap();
 
             let chapter = ContentChatSource::Chapter { book_id: "book".into(), number: 2 };

@@ -24,9 +24,9 @@ impl Library {
     pub(crate) async fn list_youtube_videos(&self) -> Result<Vec<YoutubeVideo>, String> {
         self.db
             .query(
-                "SELECT video_id, title, channel_ref.name AS channel,
-                    channel_ref.channel_id AS channel_id,
-                    channel_ref.avatar_url AS channel_avatar_url, description
+                "SELECT <string> record::id(id) AS video_id, title, channel.name AS channel,
+                    <string> record::id(channel) AS channel_id,
+                    channel.avatar_url AS channel_avatar_url, description
                  FROM youtube_video ORDER BY title, video_id;",
             )
             .await
@@ -43,9 +43,9 @@ impl Library {
     async fn find_youtube_video(&self, video: RecordId) -> Result<Option<YoutubeVideo>, String> {
         self.db
             .query(
-                "SELECT video_id, title, channel_ref.name AS channel,
-                    channel_ref.channel_id AS channel_id,
-                    channel_ref.avatar_url AS channel_avatar_url, description, transcript
+                "SELECT <string> record::id(id) AS video_id, title, channel.name AS channel,
+                    <string> record::id(channel) AS channel_id,
+                    channel.avatar_url AS channel_avatar_url, description, transcript
                  FROM ONLY $video;",
             )
             .bind(("video", video))
@@ -103,20 +103,18 @@ impl Library {
         record: RecordId,
         video: YoutubeVideo,
     ) -> Result<(), String> {
-        let channel_ref = RecordId::new("youtube_channel", video.channel_id.clone());
+        let channel = RecordId::new("youtube_channel", video.channel_id.clone());
         write_transaction(|| {
             self.db
                 .query(
                     "BEGIN;
-                     UPSERT $channel_ref SET channel_id = $metadata.channel_id,
-                         name = $metadata.channel RETURN NONE;
-                     CREATE $video SET video_id = $metadata.video_id,
-                         title = $metadata.title,
+                     UPSERT $channel SET name = $metadata.channel RETURN NONE;
+                     CREATE $video SET title = $metadata.title,
                          description = $metadata.description,
-                         channel_ref = $channel_ref RETURN NONE;
+                         channel = $channel RETURN NONE;
                      COMMIT;",
                 )
-                .bind(("channel_ref", channel_ref.clone()))
+                .bind(("channel", channel.clone()))
                 .bind(("video", record.clone()))
                 .bind(("metadata", video.clone()))
         })
@@ -131,9 +129,9 @@ impl Library {
         self.db
             .query(
                 "UPDATE ONLY $video SET transcript = $transcript
-                 RETURN video_id, title, channel_ref.name AS channel,
-                    channel_ref.channel_id AS channel_id,
-                    channel_ref.avatar_url AS channel_avatar_url, description, transcript;",
+                 RETURN <string> record::id(id) AS video_id, title, channel.name AS channel,
+                    <string> record::id(channel) AS channel_id,
+                    channel.avatar_url AS channel_avatar_url, description, transcript;",
             )
             .bind(("video", record(video_id)?))
             .bind(("transcript", transcript))

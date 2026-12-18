@@ -470,8 +470,8 @@ impl Library {
             let points = self
                 .db
                 .query(
-                    "SELECT <string> record::id(id) AS point_id, content, merge_position FROM point
-                     WHERE merged_into = $record ORDER BY merge_position;",
+                    "SELECT <string> record::id(id) AS point_id, content, created_at FROM point
+                     WHERE merged_into = $record ORDER BY created_at, point_id;",
                 )
                 .bind(("record", RecordId::new("point", point.point_id.clone())))
                 .await
@@ -508,8 +508,10 @@ impl Library {
             "episode" => {
                 let episode: Option<EpisodeSourceRow> = self
                     .db
-                    .select(source.clone())
+                    .query("SELECT <string> record::id(id) AS episode_id, title, podcast, author, transcript FROM ONLY $episode;")
+                    .bind(("episode", source.clone()))
                     .await
+                    .and_then(|mut response| response.take(0))
                     .map_err(database_error)?;
                 let Some(episode) = episode else {
                     return Ok(PointSource::Deleted);
@@ -735,19 +737,16 @@ mod tests {
                 library
                     .db
                     .query(
-                        "CREATE $podcast SET podcast_id = $podcast_id, title = '测试节目', author = '主播甲' RETURN NONE;
+                        "CREATE $podcast SET title = '测试节目', author = '主播甲' RETURN NONE;
                          CREATE $episode CONTENT {
                             podcast: $podcast,
-                            episode_id: $episode_id,
                             title: '测试单集',
                             audio_extension: 'm4a',
                             audio_url: 'https://example.com/episode.m4a'
                          } RETURN NONE;",
                     )
                     .bind(("podcast", RecordId::new("podcast", podcast_id.to_owned())))
-                    .bind(("podcast_id", podcast_id.to_owned()))
                     .bind(("episode", RecordId::new("episode", episode_id.to_owned())))
-                    .bind(("episode_id", episode_id.to_owned()))
                     .await
                     .unwrap()
                     .check()

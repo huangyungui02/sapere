@@ -70,7 +70,7 @@ pub(crate) struct PodcastEpisode {
 impl Library {
     pub async fn list_podcasts(&self) -> Result<Vec<PodcastMetadata>, String> {
         self.db
-            .query("SELECT * FROM podcast ORDER BY title, podcast_id;")
+            .query("SELECT *, <string> record::id(id) AS podcast_id FROM podcast ORDER BY title, podcast_id;")
             .await
             .and_then(|mut response| response.take(0))
             .map_err(database_error)
@@ -80,13 +80,18 @@ impl Library {
         &self,
         record: RecordId,
     ) -> Result<Option<PodcastMetadata>, String> {
-        self.db.select(record).await.map_err(database_error)
+        self.db
+            .query("SELECT *, <string> record::id(id) AS podcast_id FROM ONLY $podcast;")
+            .bind(("podcast", record))
+            .await
+            .and_then(|mut response| response.take(0))
+            .map_err(database_error)
     }
 
     async fn episodes(&self, podcast: RecordId) -> Result<Vec<EpisodeListItem>, String> {
         self.db
             .query(
-                "SELECT episode_id, title, published_at FROM episode
+                "SELECT <string> record::id(id) AS episode_id, title, published_at FROM episode
                 WHERE podcast = $podcast ORDER BY published_at DESC, episode_id DESC;",
             )
             .bind(("podcast", podcast))
@@ -102,7 +107,7 @@ impl Library {
         let episode: Option<EpisodeRow> = self
             .db
             .query(
-                "SELECT *,
+                "SELECT *, <string> record::id(id) AS episode_id,
                     (SELECT VALUE content FROM point WHERE source = $parent.id ORDER BY position) AS points
                  FROM ONLY $episode;",
             )
@@ -181,10 +186,13 @@ impl Library {
         self.db
             .query(
                 "BEGIN;
-                 UPSERT $podcast SET podcast_id = $show.podcast_id, title = $show.title,
+                 UPSERT $podcast SET title = $show.title,
                     author = $show.author ?? author, description = $show.description ?? description,
                     cover_url = $show.cover_url ?? cover_url RETURN NONE;
-                 CREATE $record CONTENT $episode RETURN NONE;
+                 CREATE $record SET title = $episode.title, author = $episode.author,
+                     description = $episode.description, cover_url = $episode.cover_url,
+                     published_at = $episode.published_at, audio_url = $episode.audio_url,
+                     audio_extension = $episode.audio_extension, podcast = $episode.podcast RETURN NONE;
                  COMMIT;",
             )
             .bind(("podcast", episode.podcast.clone()))

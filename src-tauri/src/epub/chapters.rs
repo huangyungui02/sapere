@@ -20,7 +20,6 @@ pub struct ExtractedBook {
     pub title: String,
     pub authors: Vec<String>,
     pub cover: Option<String>,
-    pub text_characters: u32,
     pub chapters: Vec<Chapter>,
 }
 
@@ -102,7 +101,6 @@ pub fn extract(
         title: book.title,
         authors: book.authors,
         cover,
-        text_characters: book.text_characters,
         chapters,
     })
 }

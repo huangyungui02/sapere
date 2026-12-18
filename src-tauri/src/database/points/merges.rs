@@ -115,10 +115,7 @@ impl Library {
                      CREATE $merged SET is_merge = true, content = $content,
                          embedding = $embedding, status = 'useful', created_at = $timestamp,
                          reviewed_at = $timestamp, messages = [] RETURN NONE;
-                     FOR $position IN array::range(0, array::len($records)) {
-                         UPDATE $records[$position] SET merged_into = $merged,
-                             merge_position = $position RETURN NONE;
-                     };
+                     UPDATE $records SET merged_into = $merged RETURN NONE;
                      COMMIT;",
                 )
                 .bind(("records", records.to_vec()))
@@ -171,7 +168,7 @@ impl Library {
                 .query(
                     "BEGIN;
                      UPDATE $restored SET status = 'useful', reviewed_at = $timestamp,
-                         merged_into = NONE, merge_position = NONE RETURN NONE;
+                         merged_into = NONE RETURN NONE;
                      DELETE $deleted RETURN NONE;
                      COMMIT;",
                 )
@@ -357,7 +354,7 @@ mod tests {
                 .iter()
                 .map(|p| p.content.as_str())
                 .collect::<Vec<_>>(),
-            ["main", "b", "c", "d"]
+            ["b", "c", "d", "main"]
         );
         assert_eq!(
             library
@@ -380,7 +377,8 @@ mod tests {
         else {
             panic!("expected merged sources")
         };
-        assert_eq!(points[0].content, "编辑后的正文");
+        assert_eq!(points[0].content, "skipped");
+        assert_eq!(points[1].content, "编辑后的正文");
 
         let restored = library
             .delete_merged_point(&outer.point_id, MergedPointDeletion::Restore)

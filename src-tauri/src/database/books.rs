@@ -26,7 +26,6 @@ pub struct Book {
     pub(super) authors: Vec<String>,
     cover: Option<String>,
     summary: Option<String>,
-    text_characters: Option<u32>,
 }
 
 #[derive(Clone, Serialize)]
@@ -88,7 +87,7 @@ impl Library {
         let _access = self.access.lock().await;
         let rows: Vec<BookListRow> = self
             .db
-            .query("SELECT book_id, title, authors, cover FROM book ORDER BY title, book_id;")
+            .query("SELECT <string> record::id(id) AS book_id, title, authors, cover FROM book ORDER BY title, book_id;")
             .await
             .and_then(|mut response| response.take(0))
             .map_err(database_error)?;
@@ -160,13 +159,13 @@ impl Library {
             authors: extracted.authors,
             cover: extracted.cover,
             summary: None,
-            text_characters: Some(extracted.text_characters),
         };
         if let Err(error) = self
             .db
             .query(
                 "BEGIN;
-                 CREATE $record CONTENT $book RETURN NONE;
+                 CREATE $record SET title = $book.title, authors = $book.authors,
+                     cover = $book.cover, summary = $book.summary RETURN NONE;
                  FOR $chapter IN $chapters {
                      CREATE chapter CONTENT {
                          book: $record,
@@ -332,8 +331,10 @@ impl Library {
 
     pub(super) async fn find(&self, book_id: &str) -> Result<Option<Book>, String> {
         self.db
-            .select(RecordId::new("book", book_id.to_owned()))
+            .query("SELECT <string> record::id(id) AS book_id, title, authors, cover, summary FROM ONLY $book;")
+            .bind(("book", RecordId::new("book", book_id.to_owned())))
             .await
+            .and_then(|mut response| response.take(0))
             .map_err(database_error)
     }
 
@@ -437,7 +438,6 @@ mod tests {
                     .unwrap();
                 assert_eq!(first.book.book_id, expected_id);
                 assert_eq!(first.book.book_id, duplicate.book.book_id);
-                assert_eq!(duplicate.book.text_characters, Some(33));
                 assert_eq!(library.list().await.unwrap().len(), 1);
                 assert!(first.directory.join("assets/1.svg").is_file());
                 assert!(

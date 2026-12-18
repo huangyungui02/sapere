@@ -21,7 +21,6 @@ export type BookPreview = Omit<Book, "cover_path"> & {
   directory: string;
   chapters: Chapter[];
   summary: string | null;
-  text_characters: number | null;
 };
 
 export type PodcastAnalysis = {

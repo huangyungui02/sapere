@@ -4,7 +4,10 @@ use super::{database_error, write_transaction};
 
 // Released scripts are immutable. Append a new migration for each schema change.
 // The baseline retains the schema version already used by development libraries.
-const MIGRATIONS: &[(i64, &str)] = &[(4, include_str!("004_baseline.surql"))];
+const MIGRATIONS: &[(i64, &str)] = &[
+    (4, include_str!("004_baseline.surql")),
+    (5, include_str!("005_simplify_fields.surql")),
+];
 
 pub(super) async fn run(db: &Surreal<Any>) -> Result<(), String> {
     let current = schema_version(db).await?;
@@ -71,7 +74,12 @@ mod tests {
                  DEFINE INDEX youtube_video_channel ON youtube_video FIELDS channel_ref;
                  CREATE youtube_channel:example SET channel_id = 'example', name = '频道';
                  CREATE youtube_video:`M7lc1UVf-VE` SET video_id = 'M7lc1UVf-VE',
-                     title = '示例', channel_ref = youtube_channel:example, description = '';",
+                     title = '示例', channel = '旧频道名称', channel_ref = youtube_channel:example, description = '',
+                     transcript = [{start_secs: 1, text: '文字稿'}];
+                 CREATE book:example SET book_id = 'example', title = '书籍', authors = [], text_characters = 33;
+                 CREATE podcast:example SET podcast_id = 'example', title = '节目';
+                 CREATE episode:example SET episode_id = 'example', podcast = podcast:example, title = '单集';
+                 CREATE point:example SET merge_position = 0, merged_into = point:merged;",
             )
             .await
             .unwrap();
@@ -81,10 +89,24 @@ mod tests {
 
             for _ in 0..2 {
                 let library = Library::open(root.path(), false).await.unwrap();
-                assert_eq!(schema_version(&library.db).await.unwrap(), 4);
+                assert_eq!(schema_version(&library.db).await.unwrap(), 5);
                 let video = library.open_youtube_video("M7lc1UVf-VE").await.unwrap();
                 assert_eq!(video.channel, "频道");
                 assert_eq!(video.channel_id, "example");
+                assert_eq!(video.video_id, "M7lc1UVf-VE");
+                assert_eq!(video.transcript.unwrap()[0].text, "文字稿");
+                assert_eq!(library.list().await.unwrap()[0].book_id, "example");
+                assert_eq!(library.list_podcasts().await.unwrap()[0].podcast_id, "example");
+                let mut response = library.db.query(
+                    "RETURN youtube_video:`M7lc1UVf-VE`.channel = youtube_channel:example
+                     AND youtube_video:`M7lc1UVf-VE`.channel_ref = NONE
+                     AND youtube_video:`M7lc1UVf-VE`.video_id = NONE
+                     AND youtube_channel:example.channel_id = NONE
+                     AND book:example.book_id = NONE AND book:example.text_characters = NONE
+                     AND podcast:example.podcast_id = NONE AND episode:example.episode_id = NONE
+                     AND point:example.merge_position = NONE AND point:example.merged_into = point:merged;",
+                ).await.unwrap();
+                assert_eq!(response.take::<Option<bool>>(0).unwrap(), Some(true));
                 library.shutdown().await.unwrap();
             }
         });
@@ -95,13 +117,13 @@ mod tests {
         crate::application_runtime().unwrap().block_on(async {
             let root = tempfile::tempdir().unwrap();
             let library = Library::open(root.path(), false).await.unwrap();
-            assert_eq!(schema_version(&library.db).await.unwrap(), 4);
+            assert_eq!(schema_version(&library.db).await.unwrap(), 5);
 
             let sql = "DEFINE TABLE migration_test; THROW 'migration failed';";
-            let error = apply(&library.db, 5, sql).await.unwrap_err();
-            assert!(error.contains("005"));
+            let error = apply(&library.db, 6, sql).await.unwrap_err();
+            assert!(error.contains("006"));
             assert!(error.contains("migration failed"));
-            assert_eq!(schema_version(&library.db).await.unwrap(), 4);
+            assert_eq!(schema_version(&library.db).await.unwrap(), 5);
             let mut response = library
                 .db
                 .query("RETURN (INFO FOR DB).tables.migration_test;")
@@ -109,11 +131,11 @@ mod tests {
                 .unwrap();
             assert_eq!(response.take::<Option<String>>(0).unwrap(), None);
 
-            apply(&library.db, 5, "DEFINE TABLE migration_test;")
+            apply(&library.db, 6, "DEFINE TABLE migration_test;")
                 .await
                 .unwrap();
-            assert_eq!(schema_version(&library.db).await.unwrap(), 5);
-            assert!(run(&library.db).await.unwrap_err().contains("最高支持 4"));
+            assert_eq!(schema_version(&library.db).await.unwrap(), 6);
+            assert!(run(&library.db).await.unwrap_err().contains("最高支持 5"));
             library.shutdown().await.unwrap();
         });
     }
