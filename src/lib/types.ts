@@ -157,3 +157,10 @@ export type ContentChatSource =
   | { kind: "chapter"; book_id: string; number: number }
   | { kind: "podcast"; episode_id: string }
   | { kind: "video"; video_id: string };
+
+export type Thought = {
+  thought_id: string;
+  title: string;
+  messages: PointMessage[];
+  updated_at: number;
+};

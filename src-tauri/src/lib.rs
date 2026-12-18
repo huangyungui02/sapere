@@ -71,6 +71,11 @@ pub fn run() {
             commands::chat_point,
             commands::get_content_chat,
             commands::chat_with_content,
+            commands::list_thoughts,
+            commands::create_thought,
+            commands::rename_thought,
+            commands::delete_thought,
+            commands::chat_thought,
         ])
         .build(tauri::generate_context!())
         .expect("error building Sapere")

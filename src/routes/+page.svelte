@@ -1,6 +1,8 @@
 <script lang="ts">
   import { convertFileSrc } from "@tauri-apps/api/core";
   import { onMount } from "svelte";
+  import { ArrowLeft } from "@lucide/svelte";
+  import { Button } from "#lib/components/ui/button/index.js";
   import AddLinkDialog from "#lib/components/add-link-dialog.svelte";
   import DeleteConfirmDialog, {
     type DeleteTarget,
@@ -10,15 +12,25 @@
   import ReaderSidebar from "#lib/components/reader-sidebar.svelte";
   import StatusToast from "#lib/components/status-toast.svelte";
   import BookReader from "#lib/features/book/book-reader.svelte";
+  import KnowledgeHome from "#lib/features/knowledge/knowledge-home.svelte";
+  import ThinkingPage from "#lib/features/thinking/thinking-page.svelte";
+  import { ThinkingWorkspace } from "#lib/features/thinking/thinking-workspace.svelte.js";
+  import WorkspaceSidebar from "#lib/features/library/workspace-sidebar.svelte";
   import LibraryHome from "#lib/features/library/library-home.svelte";
   import { LibraryWorkspace } from "#lib/features/library/workspace.svelte.js";
   import PodcastEpisode from "#lib/features/podcast/podcast-episode.svelte";
   import PointReview from "#lib/features/point-review/point-review.svelte";
   import SettingsDialog from "#lib/features/settings/settings-dialog.svelte";
   import YoutubeVideoDetail from "#lib/features/youtube/youtube-video.svelte";
-  import type { PointRetention } from "#lib/types.js";
+  import type { PointItem, PointRetention, PointStatus } from "#lib/types.js";
 
   const workspace = new LibraryWorkspace();
+  const thinking = new ThinkingWorkspace();
+  let homeView = $state<"library" | "knowledge" | "thinking">("library");
+  let initialPoint = $state.raw<PointItem | null>(null);
+  let mobileOpen = $state(false);
+  let knowledgeFilter = $state<PointStatus | "all">("all");
+  let knowledgeQuery = $state("");
   const themeStorageKey = "sapere-theme";
 
   let pointMergeOpen = $state(false);
@@ -101,6 +113,7 @@
 
   onMount(() => {
     workspace.init();
+    void thinking.load();
     try {
       const savedTheme = localStorage.getItem(themeStorageKey);
       if (savedTheme === "light" || savedTheme === "dark" || savedTheme === "system") {
@@ -122,6 +135,20 @@
   $effect(() => {
     document.documentElement.classList.toggle("dark", theme === "dark" || (theme === "system" && systemDark));
   });
+
+
+  function navigate(view: "library" | "knowledge" | "thinking") {
+    if (homeView === view && !workspace.reviewMode) return;
+    workspace.goHome();
+    pointMergeOpen = false;
+    homeView = view;
+  }
+
+  function openReview(point: PointItem | null = null) {
+    homeView = "knowledge";
+    initialPoint = point;
+    workspace.openReview();
+  }
 
   function changeTheme(nextTheme: string) {
     theme = nextTheme;
@@ -186,26 +213,68 @@
     onchange={chooseEpub}
   />
 
-  {#if !workspace.inDetailView}
-    <LibraryHome
-      books={workspace.books}
-      podcasts={workspace.podcasts}
-      videos={workspace.videos}
-      inboxPointCount={workspace.inboxPointCount}
-      settings={workspace.settings}
-      busy={workspace.busy}
-      onImportEpub={triggerImportEpub}
-      onAddPodcast={() => openLinkDialog("podcast")}
-      onAddYoutube={() => openLinkDialog("youtube")}
-      onOpenSettings={() => (settingsDialogOpen = true)}
-      onSelectReview={() => workspace.openReview()}
-      onSelectBook={(bookId) => void workspace.openBook(bookId)}
-      onSelectPodcast={(podcastId) => void workspace.loadPodcast({ podcastId })}
-      onSelectYoutube={(videoId) => void workspace.loadYoutube({ videoId })}
-      onDeleteBook={(book) => (deleteTarget = { kind: "book", id: book.book_id, title: book.title })}
-      onDeletePodcast={(show) =>
-        (deleteTarget = { kind: "podcast", id: show.podcast_id, title: show.title })}
-    />
+  {#if !workspace.inDetailView || workspace.reviewMode}
+    <div class="flex min-h-0 flex-1 flex-col overflow-hidden md:flex-row">
+      <WorkspaceSidebar
+        view={homeView}
+        {thinking}
+        inboxCount={workspace.inboxPointCount}
+        busy={workspace.busy}
+        inert={pointMergeOpen}
+        bind:mobileOpen
+        onNavigate={navigate}
+        onNewThought={() => { thinking.newThought(); navigate("thinking"); }}
+        onSelectThought={(id) => { thinking.select(id); navigate("thinking"); }}
+        onSettings={() => (settingsDialogOpen = true)}
+      />
+
+      <div class={["min-h-0 min-w-0 flex-1 flex-col overflow-hidden md:flex", mobileOpen ? "hidden" : "flex"]}>
+        {#if workspace.reviewMode}
+          <div class="flex shrink-0 items-center border-b px-3 py-2 sm:px-5" inert={pointMergeOpen}>
+            <Button variant="ghost" size="sm" onclick={() => workspace.goHome()}>
+              <ArrowLeft data-icon="inline-start" aria-hidden="true" /> 知识库
+            </Button>
+          </div>
+          <PointReview
+            points={workspace.points}
+            {initialPoint}
+            models={workspace.geminiModels}
+            busy={workspace.busy}
+            onPointUpdated={(point) => workspace.handlePointUpdated(point)}
+            onPointsChanged={(changes) => workspace.handlePointsChanged(changes)}
+            onError={(message) => (workspace.notice = message)}
+            onMergeOpenChange={(open) => (pointMergeOpen = open)}
+          />
+        {:else if homeView === "knowledge"}
+          <KnowledgeHome
+            points={workspace.points}
+            busy={workspace.busy}
+            bind:filter={knowledgeFilter}
+            bind:query={knowledgeQuery}
+            onReview={() => openReview()}
+            onSelect={openReview}
+          />
+        {:else if homeView === "thinking"}
+          <ThinkingPage {thinking} models={workspace.geminiModels} />
+        {:else}
+          <LibraryHome
+            books={workspace.books}
+            podcasts={workspace.podcasts}
+            videos={workspace.videos}
+            busy={workspace.busy}
+            onImportEpub={triggerImportEpub}
+            onAddPodcast={() => openLinkDialog("podcast")}
+            onAddYoutube={() => openLinkDialog("youtube")}
+            onSelectBook={(bookId) => void workspace.openBook(bookId)}
+            onSelectPodcast={(podcastId) => void workspace.loadPodcast({ podcastId })}
+            onSelectYoutube={(videoId) => void workspace.loadYoutube({ videoId })}
+            onDeleteBook={(book) => (deleteTarget = { kind: "book", id: book.book_id, title: book.title })}
+            onDeletePodcast={(show) =>
+              (deleteTarget = { kind: "podcast", id: show.podcast_id, title: show.title })}
+          />
+        {/if}
+      </div>
+    </div>
   {:else}
     <div
       class="grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] md:grid-cols-[15rem_minmax(0,1fr)] xl:grid-cols-[16rem_minmax(0,1fr)]"
@@ -230,17 +299,7 @@
           onOpenSettings={() => (settingsDialogOpen = true)}
         />
 
-        {#if workspace.reviewMode}
-          <PointReview
-            points={workspace.points}
-            models={workspace.geminiModels}
-            busy={workspace.busy}
-            onPointUpdated={(point) => workspace.handlePointUpdated(point)}
-            onPointsChanged={(changes) => workspace.handlePointsChanged(changes)}
-            onError={(message) => (workspace.notice = message)}
-            onMergeOpenChange={(open) => (pointMergeOpen = open)}
-          />
-        {:else if workspace.preview}
+        {#if workspace.preview}
           {#key workspace.preview.book_id}
             <BookReader
               book={workspace.preview}

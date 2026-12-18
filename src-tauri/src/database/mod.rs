@@ -4,6 +4,7 @@ mod migrations;
 mod podcasts;
 mod points;
 mod settings;
+mod thoughts;
 mod youtube;
 
 use std::{
@@ -31,6 +32,7 @@ pub(crate) use points::{
     PointSource, SimilarPoint,
 };
 pub(crate) use settings::SettingsView;
+pub(crate) use thoughts::Thought;
 
 pub struct Library {
     pub(super) db: Surreal<Any>,

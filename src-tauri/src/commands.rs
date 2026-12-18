@@ -9,7 +9,7 @@ use crate::{
     database::{
         BookListItem, BookPreview, ContentChatSource, Library, MergedPointDeletion, PodcastEpisode,
         PodcastMetadata, Point, PointChanges, PointChatDelta, PointMessage, PointRetention,
-        PointSource, SettingsView, SimilarPoint,
+        PointSource, SettingsView, SimilarPoint, Thought,
     },
     epub::{analysis, chapters},
     podcast::ExtractProgress,
@@ -371,6 +371,58 @@ pub(crate) async fn chat_with_content(
     library
         .chat_with_content(
             &source,
+            &message,
+            model.as_deref(),
+            thinking_level.as_deref(),
+            move |update| {
+                let _ = stream.send(update);
+            },
+        )
+        .await
+}
+
+#[tauri::command]
+pub(crate) async fn list_thoughts(library: State<'_, Library>) -> Result<Vec<Thought>, String> {
+    library.list_thoughts().await
+}
+
+#[tauri::command]
+pub(crate) async fn create_thought(
+    message: String,
+    library: State<'_, Library>,
+) -> Result<Thought, String> {
+    library.create_thought(&message).await
+}
+
+#[tauri::command]
+pub(crate) async fn rename_thought(
+    thought_id: String,
+    title: String,
+    library: State<'_, Library>,
+) -> Result<Thought, String> {
+    library.rename_thought(&thought_id, &title).await
+}
+
+#[tauri::command]
+pub(crate) async fn delete_thought(
+    thought_id: String,
+    library: State<'_, Library>,
+) -> Result<(), String> {
+    library.delete_thought(&thought_id).await
+}
+
+#[tauri::command]
+pub(crate) async fn chat_thought(
+    thought_id: String,
+    message: String,
+    model: Option<String>,
+    thinking_level: Option<String>,
+    stream: Channel<PointChatDelta>,
+    library: State<'_, Library>,
+) -> Result<Thought, String> {
+    library
+        .chat_thought(
+            &thought_id,
             &message,
             model.as_deref(),
             thinking_level.as_deref(),

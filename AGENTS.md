@@ -31,6 +31,7 @@ Sapere 是本地优先的个人知识库。当前支持 EPUB 章节切分、Mark
 
 ## UI 约定
 
+- UI 风格保持简约、优雅、美观。
 - 优先复用 shadcn-svelte 组件及其变体。页面布局、间距和响应式行为优先用 Tailwind CSS 工具类，颜色使用主题语义令牌。自定义 CSS 只用于工具类和组件难以覆盖的场景。
 - Markdown 正文沿用 [shadcn-svelte Typeset](https://www.shadcn-svelte.com/docs/typeset)。样式表位于 `src/routes/typeset.css`，由 `src/routes/layout.css` 导入，正文容器使用 `typeset` 类。
 

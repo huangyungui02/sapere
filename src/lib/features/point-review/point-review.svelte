@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
-  import { tick } from "svelte";
+  import { tick, untrack } from "svelte";
   import DeleteMergedPointDialog from "#lib/features/point-review/delete-merged-point-dialog.svelte";
   import PointCard from "#lib/features/point-review/point-card.svelte";
   import ChatInput from "#lib/components/chat-input.svelte";
@@ -27,6 +27,7 @@
 
   let {
     points,
+    initialPoint = null,
     models,
     busy,
     onPointUpdated,
@@ -35,6 +36,7 @@
     onMergeOpenChange,
   }: {
     points: PointItem[];
+    initialPoint?: PointItem | null;
     models: GeminiModelInfo[];
     busy: boolean;
     onPointUpdated: (point: PointItem) => void;
@@ -43,8 +45,8 @@
     onMergeOpenChange: (open: boolean) => void;
   } = $props();
 
-  let activeTab = $state<PointStatus>("inbox");
-  let activePointId = $state<string | null>(null);
+  let activeTab = $state<PointStatus>(untrack(() => initialPoint?.status ?? "inbox"));
+  let activePointId = $state<string | null>(untrack(() => initialPoint?.point_id ?? null));
   let expandedPointId = $state<string | null>(null);
   let showSource = $state(false);
   let loadingSources = $state<Record<string, true>>({});
