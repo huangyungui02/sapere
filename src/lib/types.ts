@@ -143,6 +143,28 @@ export type PointChatDelta = {
   delta: string;
 };
 
+export type ThoughtChatEvent =
+  | { kind: "delta"; delta: string }
+  | { kind: "searching"; search: ThoughtSearch }
+  | { kind: "search_result"; id: string; result: ThoughtSearchResult }
+  | { kind: "thinking" };
+
+export type KnowledgeMatch = Pick<PointItem,
+  "point_id" | "content" | "source_kind" | "source_title" | "source_subtitle" |
+  "source_creator" | "source_deleted" | "chapter_number"
+> & { source_id: string | null; similarity: number };
+
+export type ThoughtSearchResult =
+  | { kind: "matches"; points: KnowledgeMatch[] }
+  | { kind: "error"; message: string }
+  | { kind: "text"; text: string };
+
+export type ThoughtSearch = {
+  id: string;
+  query: string;
+  result: ThoughtSearchResult | null;
+};
+
 export type YoutubeVideo = {
   video_id: string;
   title: string;
@@ -162,5 +184,6 @@ export type Thought = {
   thought_id: string;
   title: string;
   messages: PointMessage[];
+  searches: ThoughtSearch[][];
   updated_at: number;
 };

@@ -1,5 +1,5 @@
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
-import type { PointChatDelta, ThinkingLevel, Thought } from "#lib/types.js";
+import type { ThoughtChatEvent, ThoughtSearch, ThinkingLevel, Thought } from "#lib/types.js";
 
 export class ThinkingWorkspace {
   sessions = $state.raw<Thought[]>([]);
@@ -11,6 +11,7 @@ export class ThinkingWorkspace {
   mutating = $state(false);
   pendingMessage = $state<string | null>(null);
   reply = $state("");
+  pendingSearches = $state.raw<ThoughtSearch[]>([]);
   draft = $state("");
   error = $state("");
   private drafts = new Map<string | null, string>();
@@ -19,6 +20,7 @@ export class ThinkingWorkspace {
   active = $derived(this.sessions.find((session) => session.thought_id === this.activeId) ?? null);
   sending = $derived(this.creating || this.sendingId !== null);
   streaming = $derived(this.creating || (this.sendingId !== null && this.sendingId === this.activeId));
+  searching = $derived(this.pendingSearches.some((search) => search.result === null));
 
   async load() {
     this.loading = true;
@@ -90,6 +92,7 @@ export class ThinkingWorkspace {
     this.errors.delete(id);
     this.pendingMessage = message;
     this.reply = "";
+    this.pendingSearches = [];
 
     try {
       if (id === null) {
@@ -102,7 +105,20 @@ export class ThinkingWorkspace {
       }
       this.sendingId = id;
       this.creating = false;
-      const stream = new Channel<PointChatDelta>(({ delta }) => { this.reply += delta; });
+      const stream = new Channel<ThoughtChatEvent>((event) => {
+        if (event.kind === "delta") {
+          this.reply += event.delta;
+        } else {
+          this.reply = "";
+          if (event.kind === "searching") {
+            this.pendingSearches = [...this.pendingSearches, event.search];
+          } else if (event.kind === "search_result") {
+            this.pendingSearches = this.pendingSearches.map((search) =>
+              search.id === event.id ? { ...search, result: event.result } : search,
+            );
+          }
+        }
+      });
       const updated = await invoke<Thought>("chat_thought", {
         thoughtId: id, message, model, thinkingLevel, stream,
       });
@@ -120,6 +136,7 @@ export class ThinkingWorkspace {
       this.sendingId = null;
       this.pendingMessage = null;
       this.reply = "";
+      this.pendingSearches = [];
     }
   }
 }

@@ -67,11 +67,8 @@ pub(super) const DETACH_POINT_SOURCES: &str = "
         source = NONE
     WHERE source IN $sources RETURN NONE;";
 
-const SELECT_POINTS: &str = "SELECT source, content, status, position ?? 0 AS position,
-    IF merged_into != NONE { <string> record::id(merged_into) } ELSE { NONE } AS merged_into,
-    created_at, reviewed_at,
-    messages, <string> record::id(id) AS point_id,
-    (source = NONE AND is_merge != true) AS source_deleted,
+pub(super) const POINT_SOURCE_FIELDS: &str =
+    "(source = NONE AND is_merge != true) AS source_deleted,
     IF is_merge = true { 'merged' }
         ELSE IF source = NONE { source_snapshot.kind ?? 'podcast' }
         ELSE IF record::tb(source) = 'chapter' { 'book' } ELSE { 'podcast' } AS source_kind,
@@ -89,8 +86,7 @@ const SELECT_POINTS: &str = "SELECT source, content, status, position ?? 0 AS po
         IF array::len(source.book.authors) > 0 {
             array::join(source.book.authors, '、')
         } ELSE { NONE }
-    } ELSE { source.author ?? source.podcast.author } AS source_creator
-    FROM $target;";
+    } ELSE { source.author ?? source.podcast.author } AS source_creator";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, SurrealValue)]
 #[surreal(crate = "surrealdb::types")]
@@ -432,7 +428,12 @@ impl Library {
 
     async fn select_points(&self, target: Value) -> Result<Vec<Point>, String> {
         self.db
-            .query(SELECT_POINTS)
+            .query(format!(
+                "SELECT source, content, status, position ?? 0 AS position,
+                    IF merged_into != NONE {{ <string> record::id(merged_into) }} ELSE {{ NONE }} AS merged_into,
+                    created_at, reviewed_at, messages, <string> record::id(id) AS point_id,
+                    {POINT_SOURCE_FIELDS} FROM $target;"
+            ))
             .bind(("target", target))
             .await
             .and_then(|mut response| response.take(0))

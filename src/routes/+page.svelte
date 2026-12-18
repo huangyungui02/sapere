@@ -150,6 +150,22 @@
     workspace.openReview();
   }
 
+  function openKnowledgePoint(id: string) {
+    if (workspace.busy) return;
+    let point = workspace.points.find((item) => item.point_id === id);
+    const visited = new Set<string>();
+    while (point?.merged_into && !visited.has(point.point_id)) {
+      visited.add(point.point_id);
+      const target = point.merged_into;
+      point = workspace.points.find((item) => item.point_id === target);
+    }
+    if (!point || point.merged_into) {
+      workspace.notice = "这条认知要点已不在知识库中。";
+      return;
+    }
+    openReview(point);
+  }
+
   function changeTheme(nextTheme: string) {
     theme = nextTheme;
     try {
@@ -255,7 +271,7 @@
             onSelect={openReview}
           />
         {:else if homeView === "thinking"}
-          <ThinkingPage {thinking} models={workspace.geminiModels} />
+          <ThinkingPage {thinking} models={workspace.geminiModels} onPoint={openKnowledgePoint} />
         {:else}
           <LibraryHome
             books={workspace.books}

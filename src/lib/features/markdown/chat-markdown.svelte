@@ -1,7 +1,6 @@
 <script lang="ts">
   import { Streamdown } from "svelte-streamdown";
   import Math from "svelte-streamdown/math";
-
   let { content, complete }: { content: string; complete: boolean } = $props();
 </script>
 

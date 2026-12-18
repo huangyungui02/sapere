@@ -3,24 +3,28 @@
   import ChatInput from "#lib/components/chat-input.svelte";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Spinner } from "#lib/components/ui/spinner/index.js";
+  import { SvelteSet } from "svelte/reactivity";
+  import ThoughtSearches from "./thought-searches.svelte";
   import type { GeminiModelInfo } from "#lib/types.js";
   import type { ThinkingWorkspace } from "./thinking-workspace.svelte.js";
 
-  let { thinking, models }: {
+  let { thinking, models, onPoint }: {
     thinking: ThinkingWorkspace;
     models: GeminiModelInfo[];
+    onPoint: (id: string) => void;
   } = $props();
 
   let scrollArea = $state<HTMLDivElement>();
   let followConversation = true;
   const messages = $derived(thinking.active?.messages ?? []);
   const hasConversation = $derived(messages.length > 0 || thinking.streaming);
+  const expandedSearches = new SvelteSet<string>();
 
   let lastActiveId: string | null | undefined;
 
   $effect(() => {
     const id = thinking.activeId;
-    const conversationLength = messages.length + (thinking.streaming ? thinking.reply.length + 1 : 0);
+    const conversationLength = messages.length + (thinking.streaming ? thinking.reply.length + thinking.pendingSearches.length + 1 : 0);
     if (id !== lastActiveId) {
       lastActiveId = id;
       followConversation = true;
@@ -66,7 +70,17 @@
               streaming={thinking.streaming}
               pendingUserMessage={thinking.pendingMessage}
               streamingReply={thinking.reply}
-            />
+              status={thinking.searching ? null : "正在思考…"}
+            >
+              {#snippet assistantContext(index)}
+                <ThoughtSearches
+                  searches={index === messages.length ? thinking.pendingSearches : thinking.active?.searches[index] ?? []}
+                  thoughtId={thinking.activeId ?? ""}
+                  expanded={expandedSearches}
+                  {onPoint}
+                />
+              {/snippet}
+            </ChatConversation>
           </div>
         </div>
       {:else}

@@ -32,7 +32,7 @@ pub(crate) use points::{
     PointSource, SimilarPoint,
 };
 pub(crate) use settings::SettingsView;
-pub(crate) use thoughts::Thought;
+pub(crate) use thoughts::{Thought, ThoughtChatEvent};
 
 pub struct Library {
     pub(super) db: Surreal<Any>,

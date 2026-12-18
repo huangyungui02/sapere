@@ -9,7 +9,7 @@ use crate::{
     database::{
         BookListItem, BookPreview, ContentChatSource, Library, MergedPointDeletion, PodcastEpisode,
         PodcastMetadata, Point, PointChanges, PointChatDelta, PointMessage, PointRetention,
-        PointSource, SettingsView, SimilarPoint, Thought,
+        PointSource, SettingsView, SimilarPoint, Thought, ThoughtChatEvent,
     },
     epub::{analysis, chapters},
     podcast::ExtractProgress,
@@ -417,7 +417,7 @@ pub(crate) async fn chat_thought(
     message: String,
     model: Option<String>,
     thinking_level: Option<String>,
-    stream: Channel<PointChatDelta>,
+    stream: Channel<ThoughtChatEvent>,
     library: State<'_, Library>,
 ) -> Result<Thought, String> {
     library

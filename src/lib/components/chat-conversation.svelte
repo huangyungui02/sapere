@@ -2,6 +2,7 @@
   import { Spinner } from "#lib/components/ui/spinner/index.js";
   import ChatMarkdown from "#lib/features/markdown/chat-markdown.svelte";
   import type { PointMessage } from "#lib/types.js";
+  import type { Snippet } from "svelte";
 
   let {
     messages,
@@ -9,12 +10,16 @@
     streaming,
     pendingUserMessage,
     streamingReply,
+    status = "正在思考…",
+    assistantContext,
   }: {
     messages: PointMessage[];
     label?: string;
     streaming: boolean;
     pendingUserMessage: string | null;
     streamingReply: string;
+    status?: string | null;
+    assistantContext?: Snippet<[number]>;
   } = $props();
 </script>
 
@@ -29,7 +34,10 @@
         </div>
       </div>
     {:else}
-      <ChatMarkdown content={msg.content} complete />
+      <div class="flex flex-col gap-2">
+        {@render assistantContext?.(idx)}
+        <ChatMarkdown content={msg.content} complete />
+      </div>
     {/if}
   {/each}
 
@@ -41,13 +49,16 @@
         {pendingUserMessage}
       </div>
     </div>
-    {#if streamingReply}
-      <ChatMarkdown content={streamingReply} complete={false} />
-    {:else}
-      <div class="flex items-center gap-2 px-1 py-1 text-sm text-muted-foreground">
-        <Spinner class="size-4" />
-        <span>正在思考…</span>
-      </div>
-    {/if}
+    <div class="flex flex-col gap-2">
+      {@render assistantContext?.(messages.length)}
+      {#if streamingReply}
+        <ChatMarkdown content={streamingReply} complete={false} />
+      {:else if status}
+        <div role="status" class="flex items-center gap-2 px-1 py-1 text-sm text-muted-foreground">
+          <Spinner class="size-4" />
+          <span>{status}</span>
+        </div>
+      {/if}
+    </div>
   {/if}
 </section>
