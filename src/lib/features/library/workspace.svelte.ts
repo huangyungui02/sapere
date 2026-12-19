@@ -393,15 +393,25 @@ export class LibraryWorkspace {
         await invoke("add_point", { source, content });
         await this.refreshPoints();
       }) : Promise.resolve(false),
-      onSetPointStatus: (pointId, status) => this.run("正在更新知识卡片…", async () => {
-        const updated = await invoke<PointItem>("update_point_status", { pointId, status });
-        this.handlePointUpdated(updated);
-        await this.refreshPoints();
+      onSetPointsStatus: (pointIds, status) => this.run("正在更新知识卡片…", async () => {
+        try {
+          for (const pointId of pointIds) {
+            const updated = await invoke<PointItem>("update_point_status", { pointId, status });
+            this.handlePointUpdated(updated);
+          }
+        } finally {
+          await this.refreshPoints();
+        }
       }),
-      onDeletePoint: (pointId) => this.run("正在删除知识卡片…", async () => {
-        await invoke("delete_point", { pointId });
-        this.handlePointsChanged({ deleted_ids: [pointId], updated: [] });
-        await this.refreshPoints();
+      onDeletePoints: (pointIds) => this.run("正在删除知识卡片…", async () => {
+        try {
+          for (const pointId of pointIds) {
+            await invoke("delete_point", { pointId });
+            this.handlePointsChanged({ deleted_ids: [pointId], updated: [] });
+          }
+        } finally {
+          await this.refreshPoints();
+        }
       }),
     };
   });

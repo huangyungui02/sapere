@@ -205,6 +205,6 @@ export type ReaderAnnotations = {
   onGenerateSummary: () => Promise<boolean>;
   onExtractPoints: () => Promise<boolean>;
   onAddPoint: (content: string) => Promise<boolean>;
-  onSetPointStatus: (pointId: string, status: PointStatus) => Promise<boolean>;
-  onDeletePoint: (pointId: string) => Promise<boolean>;
+  onSetPointsStatus: (pointIds: string[], status: PointStatus) => Promise<boolean>;
+  onDeletePoints: (pointIds: string[]) => Promise<boolean>;
 };

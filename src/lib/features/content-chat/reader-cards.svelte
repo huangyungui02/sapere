@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { Plus, Sparkles, Bookmark, Trash2 } from "@lucide/svelte";
+  import { Plus, Sparkles, Bookmark, Trash2, ListChecks, Check } from "@lucide/svelte";
   import { tick } from "svelte";
   import { Button } from "#lib/components/ui/button/index.js";
+  import * as Dialog from "#lib/components/ui/dialog/index.js";
   import { Textarea } from "#lib/components/ui/textarea/index.js";
   import type { ReaderAnnotations } from "#lib/types.js";
 
@@ -14,6 +15,44 @@
   let content = $state("");
   let editor = $state<HTMLTextAreaElement | null>(null);
   const editorId = $props.id();
+  let selecting = $state(false);
+  let selectedIds = $state<string[]>([]);
+  let confirmDelete = $state(false);
+  const availablePoints = $derived(annotations.points.filter((point) => !point.merged_into));
+  const selectedPoints = $derived(availablePoints.filter((point) => selectedIds.includes(point.point_id)));
+  const pointsToCurate = $derived(selectedPoints.filter((point) => point.status !== "curated"));
+  const allSelected = $derived(availablePoints.length > 0 && selectedPoints.length === availablePoints.length);
+
+  function startSelection() {
+    open = false;
+    selecting = true;
+  }
+
+  function endSelection() {
+    selecting = false;
+    selectedIds = [];
+  }
+
+  function toggleSelection(pointId: string) {
+    selectedIds = selectedIds.includes(pointId)
+      ? selectedIds.filter((id) => id !== pointId)
+      : [...selectedIds, pointId];
+  }
+
+  function toggleAll() {
+    selectedIds = allSelected ? [] : availablePoints.map((point) => point.point_id);
+  }
+
+  async function curateSelected() {
+    if (!pointsToCurate.length || annotations.busy) return;
+    if (await annotations.onSetPointsStatus(pointsToCurate.map((point) => point.point_id), "curated")) endSelection();
+  }
+
+  async function deleteSelected() {
+    if (!selectedPoints.length || annotations.busy) return;
+    confirmDelete = false;
+    if (await annotations.onDeletePoints(selectedPoints.map((point) => point.point_id))) endSelection();
+  }
 
   async function openEditor() {
     open = true;
@@ -31,16 +70,43 @@
 </script>
 
 <div class="flex flex-col gap-4 p-5 sm:px-8">
-  <div class="flex flex-wrap items-center gap-2">
-    <Button variant="outline" size="sm" disabled={annotations.busy || !canExtract} onclick={annotations.onExtractPoints}>
-      <Sparkles data-icon="inline-start" aria-hidden="true" />
-      AI 提取
-    </Button>
-    <Button variant="outline" size="sm" disabled={annotations.busy} aria-expanded={open} aria-controls={open ? editorId : undefined} onclick={openEditor}>
-      <Plus data-icon="inline-start" aria-hidden="true" />
-      手动添加
-    </Button>
-  </div>
+  {#if selecting}
+    <div class="-m-0.5 flex items-center gap-2 overflow-x-auto p-0.5">
+      <Button variant="outline" size="sm" class="aria-pressed:bg-muted" disabled={annotations.busy || !availablePoints.length} aria-pressed={allSelected} title={allSelected ? "取消全选" : "全选"} onclick={toggleAll}>
+        <ListChecks data-icon="inline-start" aria-hidden="true" />
+        全选
+      </Button>
+      <Button variant="outline" size="sm" disabled={annotations.busy || !pointsToCurate.length} onclick={curateSelected}>
+        <Bookmark data-icon="inline-start" aria-hidden="true" />
+        沉淀
+      </Button>
+      <Button variant="outline" size="sm" disabled={annotations.busy || !selectedPoints.length} onclick={() => (confirmDelete = true)}>
+        <Trash2 data-icon="inline-start" aria-hidden="true" />
+        删除
+      </Button>
+      <Button variant="outline" size="sm" disabled={annotations.busy} onclick={endSelection}>取消</Button>
+      <span class="sr-only" aria-live="polite">已选 {selectedPoints.length} 张</span>
+    </div>
+  {:else}
+    <div class="flex flex-wrap items-center gap-2">
+      {#if !annotations.points.length}
+        <Button variant="outline" size="sm" disabled={annotations.busy || !canExtract} onclick={annotations.onExtractPoints}>
+          <Sparkles data-icon="inline-start" aria-hidden="true" />
+          AI 提取
+        </Button>
+      {/if}
+      <Button variant="outline" size="sm" disabled={annotations.busy} aria-expanded={open} aria-controls={open ? editorId : undefined} onclick={openEditor}>
+        <Plus data-icon="inline-start" aria-hidden="true" />
+        手动添加
+      </Button>
+      {#if availablePoints.length}
+        <Button variant="outline" size="sm" disabled={annotations.busy} onclick={startSelection}>
+          <ListChecks data-icon="inline-start" aria-hidden="true" />
+          批量选择
+        </Button>
+      {/if}
+    </div>
+  {/if}
   {#if open}
     <form id={editorId} class="flex flex-col gap-2" onsubmit={(event) => {
       event.preventDefault();
@@ -53,15 +119,29 @@
       </div>
     </form>
   {/if}
-  {#if !canExtract}
+  {#if !canExtract && !annotations.points.length && !selecting}
     <p class="text-sm text-muted-foreground">提取文字稿后即可使用 AI 提取。</p>
   {/if}
   {#each annotations.points as point (point.point_id)}
     {@const curated = point.status === "curated"}
     {@const merged = Boolean(point.merged_into)}
-    <article class="flex flex-col gap-2 rounded-lg border bg-card p-3 text-sm">
-      <p class="text-[15px]/6 font-normal wrap-anywhere whitespace-pre-wrap">{point.content}</p>
+    {@const selected = selecting && !merged && selectedIds.includes(point.point_id)}
+    {@const selectionId = `${editorId}-${point.point_id}`}
+    {@const contentId = `${selectionId}-content`}
+    <article class={[
+      "relative flex min-w-0 flex-col gap-2 rounded-lg border bg-card p-3 text-sm transition-colors",
+      selected && "border-primary",
+    ]}>
+      <p id={contentId} class="text-[15px]/6 font-normal wrap-anywhere whitespace-pre-wrap">{point.content}</p>
       <div class="flex items-center justify-end gap-2">
+        {#if selecting && !merged}
+          <div class="mr-auto flex size-8 shrink-0 items-center justify-start">
+            <input id={selectionId} type="checkbox" class="peer sr-only" aria-labelledby={contentId} checked={selected} disabled={annotations.busy} onchange={() => toggleSelection(point.point_id)} />
+            <span class="flex size-5 items-center justify-center rounded-full border border-muted-foreground/60 text-primary-foreground transition-colors peer-checked:border-primary peer-checked:bg-primary peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-2 peer-disabled:opacity-50" aria-hidden="true">
+              {#if selected}<Check class="size-3.5" />{/if}
+            </span>
+          </div>
+        {/if}
         {#if merged}
           <span class="mr-auto text-xs text-muted-foreground">已合并</span>
         {/if}
@@ -72,8 +152,8 @@
           aria-label={curated ? "已沉淀，取消沉淀" : "沉淀"}
           aria-pressed={curated}
           title={curated ? "取消沉淀" : "沉淀"}
-          disabled={annotations.busy || merged}
-          onclick={() => annotations.onSetPointStatus(point.point_id, curated ? "pending" : "curated")}
+          disabled={annotations.busy || merged || selecting}
+          onclick={() => annotations.onSetPointsStatus([point.point_id], curated ? "pending" : "curated")}
         >
           <Bookmark class="size-3.5" data-icon="inline-start" fill={curated ? "currentColor" : "none"} aria-hidden="true" />
           {curated ? "已沉淀" : "沉淀"}
@@ -84,12 +164,30 @@
           class="text-muted-foreground/65 hover:text-destructive"
           aria-label="删除知识卡片"
           title="删除知识卡片"
-          disabled={annotations.busy || merged}
-          onclick={() => annotations.onDeletePoint(point.point_id)}
+          disabled={annotations.busy || merged || selecting}
+          onclick={() => annotations.onDeletePoints([point.point_id])}
         >
           <Trash2 class="size-3.5" aria-hidden="true" />
         </Button>
       </div>
+      {#if selecting && !merged}
+        <label for={selectionId} class="absolute inset-0 cursor-pointer rounded-lg">
+          <span class="sr-only">选择知识卡片</span>
+        </label>
+      {/if}
     </article>
   {/each}
 </div>
+
+<Dialog.Root bind:open={confirmDelete}>
+  <Dialog.Content showCloseButton={false}>
+    <Dialog.Header>
+      <Dialog.Title>删除 {selectedPoints.length} 张知识卡片？</Dialog.Title>
+      <Dialog.Description>所选知识卡片将从知识库中永久删除。</Dialog.Description>
+    </Dialog.Header>
+    <Dialog.Footer>
+      <Button variant="outline" onclick={() => (confirmDelete = false)}>取消</Button>
+      <Button variant="destructive" disabled={annotations.busy || !selectedPoints.length} onclick={deleteSelected}>删除</Button>
+    </Dialog.Footer>
+  </Dialog.Content>
+</Dialog.Root>

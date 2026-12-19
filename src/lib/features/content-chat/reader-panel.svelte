@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { FileText, ListChecks, Sparkles, AlignLeft } from "@lucide/svelte";
+  import { FileText, GalleryVerticalEnd, Sparkles, AlignLeft } from "@lucide/svelte";
   import { Tabs } from "bits-ui";
   import { tick, untrack } from "svelte";
   import TranscriptPane from "#lib/components/transcript-pane.svelte";
@@ -30,7 +30,7 @@
   const tabs = $derived([
     ...(media ? [{ value: "transcript", label: "文字稿", icon: FileText, disabled: false }] : []),
     { value: "summary", label: "摘要", icon: AlignLeft, disabled: false },
-    { value: "points", label: "知识卡片", icon: ListChecks, disabled: false },
+    { value: "points", label: "知识卡片", icon: GalleryVerticalEnd, disabled: false },
     { value: "chat", label: "AI 对话", icon: Sparkles, disabled: Boolean(media && !hasTranscript) },
   ]);
   let tab = $state(untrack(() => media ? "transcript" : "summary"));
