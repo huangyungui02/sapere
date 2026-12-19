@@ -93,7 +93,7 @@ impl Library {
         self.commit_point_merge(&records, content, &embedding).await
     }
 
-    async fn commit_point_merge(
+    pub(in crate::database) async fn commit_point_merge(
         &self,
         records: &[RecordId],
         content: &str,
@@ -103,21 +103,52 @@ impl Library {
         let point_id = Uuid::new_v4().to_string();
         let merged = RecordId::new("point", point_id.clone());
         let timestamp = now_millis();
+        let mut mutation = self.topic_mutation().await?;
+        let originals = self
+            .topic_points(Value::Array(
+                records.iter().cloned().map(Value::RecordId).collect(),
+            ))
+            .await?;
+        if originals.len() != records.len()
+            || originals.iter().any(|point| {
+                point.merged_into.is_some() || (point.id != records[0] && point.status != "useful")
+            })
+        {
+            return Err("部分要点已无法合并。".into());
+        }
+        for original in &originals {
+            mutation.remove(original)?;
+        }
+        let inherited = originals[0]
+            .topic
+            .as_ref()
+            .filter(|topic| {
+                originals
+                    .iter()
+                    .all(|point| point.topic.as_ref() == Some(*topic))
+            })
+            .cloned();
+        let topic = inherited.or_else(|| mutation.match_embedding(Some(embedding)));
+        mutation.add(topic.as_ref(), Some(embedding))?;
         write_transaction(|| {
             self.db
-                .query(
-                    "BEGIN;
+                .query(format!(
+                    "BEGIN; {TOPIC_GUARD}
                      LET $available = SELECT VALUE id FROM $records
                          WHERE merged_into = NONE AND (id = $records[0] OR status = 'useful');
-                     IF array::len($available) != array::len($records) {
+                     IF array::len($available) != array::len($records) {{
                          THROW '部分要点已无法合并。';
-                     };
+                     }};
                      CREATE $merged SET is_merge = true, content = $content,
-                         embedding = $embedding, status = 'useful', created_at = $timestamp,
+                         embedding = $embedding, topic = $topic, status = 'useful', created_at = $timestamp,
                          reviewed_at = $timestamp, messages = [] RETURN NONE;
                      UPDATE $records SET merged_into = $merged RETURN NONE;
-                     COMMIT;",
-                )
+                     {TOPIC_WRITE} COMMIT;",
+                ))
+                .bind(("topic", topic.clone()))
+                .bind(("topic_revision", mutation.revision))
+                .bind(("topic_updates", mutation.updates()))
+                .bind(("topic_changed", mutation.dirty))
                 .bind(("records", records.to_vec()))
                 .bind(("merged", merged.clone()))
                 .bind(("content", content.to_owned()))
@@ -141,6 +172,7 @@ impl Library {
             .await;
         let _chat = lock.lock().await;
         let _access = self.access.lock().await;
+        let mut mutation = self.topic_mutation().await?;
         let parent = self
             .find_point(point_id)
             .await?
@@ -162,16 +194,36 @@ impl Library {
                 }
             }
         }
+        for point in self
+            .topic_points(Value::Array(
+                deleted.iter().cloned().map(Value::RecordId).collect(),
+            ))
+            .await?
+        {
+            mutation.remove(&point)?;
+        }
+        for point in self
+            .topic_points(Value::Array(
+                restored.iter().cloned().map(Value::RecordId).collect(),
+            ))
+            .await?
+        {
+            mutation.add(point.topic.as_ref(), point.embedding.as_deref())?;
+        }
+        mutation.dirty = true;
         let timestamp = now_millis();
         write_transaction(|| {
             self.db
-                .query(
-                    "BEGIN;
+                .query(format!(
+                    "BEGIN; {TOPIC_GUARD}
                      UPDATE $restored SET status = 'useful', reviewed_at = $timestamp,
                          merged_into = NONE RETURN NONE;
                      DELETE $deleted RETURN NONE;
-                     COMMIT;",
-                )
+                     {TOPIC_WRITE} COMMIT;",
+                ))
+                .bind(("topic_revision", mutation.revision))
+                .bind(("topic_updates", mutation.updates()))
+                .bind(("topic_changed", mutation.dirty))
                 .bind(("restored", restored.clone()))
                 .bind(("deleted", deleted.clone()))
                 .bind(("timestamp", timestamp))

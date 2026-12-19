@@ -4,6 +4,7 @@ import type {
   Book,
   BookPreview,
   ChapterAnalysis,
+  ClassificationResult,
   GeminiModelInfo,
   PodcastExtractProgress,
   PodcastItem,
@@ -12,6 +13,7 @@ import type {
   PointItem,
   PointRetention,
   SettingsView,
+  Topic,
   YoutubeVideo,
 } from "#lib/types.js";
 
@@ -24,6 +26,11 @@ export class LibraryWorkspace {
   podcasts = $state.raw<PodcastMetadata[]>([]);
   videos = $state.raw<YoutubeVideo[]>([]);
   points = $state.raw<PointItem[]>([]);
+  topics = $state.raw<Topic[]>([]);
+  classificationProgress = $state<string | null>(null);
+  classificationResult = $state("");
+  private pointRefresh = 0;
+  private pointRefreshPending = false;
   settings = $state.raw<SettingsView | null>(null);
   geminiModels = $state.raw<GeminiModelInfo[]>([]);
   preview = $state.raw<BookPreview | null>(null);
@@ -91,7 +98,44 @@ export class LibraryWorkspace {
   }
 
   async refreshPoints() {
-    this.points = await invoke<PointItem[]>("list_points");
+    const request = ++this.pointRefresh;
+    this.pointRefreshPending = true;
+    try {
+      const [points, topics] = await Promise.all([
+        invoke<PointItem[]>("list_points"),
+        invoke<Topic[]>("list_topics"),
+      ]);
+      if (request !== this.pointRefresh) return;
+      this.points = points;
+      this.topics = topics;
+    } finally {
+      if (request === this.pointRefresh) this.pointRefreshPending = false;
+    }
+  }
+
+  async classifyPoints() {
+    if (this.classificationProgress !== null) return;
+    this.classificationProgress = "正在分析知识主题…";
+    this.classificationResult = "";
+    const onProgress = new Channel<string>();
+    onProgress.onmessage = (message) => {
+      if (this.classificationProgress !== null) this.classificationProgress = message;
+    };
+    try {
+      const result = await invoke<ClassificationResult>("classify_points", { onProgress });
+      this.classificationResult = result.up_to_date ? "知识分类已是最新" : "";
+      await this.refreshPoints().catch(() => this.refreshPoints());
+    } catch (error) {
+      this.notice = String(error);
+    } finally {
+      this.classificationProgress = null;
+    }
+  }
+
+  private refreshChangedPoints() {
+    if (this.pointRefreshPending) {
+      void this.refreshPoints().catch((error) => { this.notice = String(error); });
+    }
   }
 
   async refreshSettings() {
@@ -272,9 +316,10 @@ export class LibraryWorkspace {
   handlePointUpdated(updated: PointItem) {
     const previous = this.points.find((point) => point.point_id === updated.point_id);
     this.points = this.points.map((point) =>
-      point.point_id === updated.point_id ? updated : point,
+      point.point_id === updated.point_id ? { ...updated, topic_id: point.topic_id ?? updated.topic_id } : point,
     );
     if (previous?.content !== updated.content) this.syncReaderPoints(updated);
+    this.refreshChangedPoints();
   }
 
   handlePointsChanged({ deleted_ids, updated }: PointChanges) {
@@ -285,10 +330,11 @@ export class LibraryWorkspace {
       if (deletedIds.has(point.point_id)) return [];
       const update = updates.get(point.point_id);
       updates.delete(point.point_id);
-      return [update ?? point];
+      return [update ? { ...update, topic_id: point.topic_id ?? update.topic_id } : point];
     });
     this.points = [...updates.values(), ...retained];
     for (const point of deleted) this.syncReaderPoints(point);
+    this.refreshChangedPoints();
   }
 
   async confirmDeleteTarget(target: DeleteTarget, pointRetention: PointRetention) {

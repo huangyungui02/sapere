@@ -3580,6 +3580,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "kodama"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f868feceed4703c842925c14232667c5f29c8059d0354154b2d06ec3bf9daf82"
+
+[[package]]
 name = "lazy_static"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5926,6 +5932,7 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "kodama",
  "percent-encoding",
  "reqwest",
  "rig-agent",
@@ -5937,6 +5944,7 @@ dependencies = [
  "sha2 0.10.9",
  "surrealdb",
  "symphonia",
+ "sysinfo",
  "tauri",
  "tauri-build",
  "tempfile",

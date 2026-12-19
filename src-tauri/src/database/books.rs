@@ -15,7 +15,10 @@ use crate::epub::{
 };
 
 use super::{
-    Library, PointRetention, database_error, points::DETACH_POINT_SOURCES, write_transaction,
+    Library, PointRetention, database_error,
+    points::DETACH_POINT_SOURCES,
+    topics::{TOPIC_GUARD, TOPIC_WRITE},
+    write_transaction,
 };
 
 #[derive(Clone, Serialize, SurrealValue)]
@@ -276,17 +279,27 @@ impl Library {
         validate_id(book_id)?;
         let _access = self.access.lock().await;
         let delete_points = point_retention.delete_statement();
+        let mutation = self
+            .source_topic_deletion(
+                "SELECT VALUE id FROM chapter WHERE book = $source_record",
+                RecordId::new("book", book_id.to_owned()),
+                point_retention,
+            )
+            .await?;
         write_transaction(|| {
             self.db
                 .query(format!(
-                    "BEGIN;
+                    "BEGIN; {TOPIC_GUARD}
                  LET $sources = SELECT VALUE id FROM chapter WHERE book = $book;
                  {delete_points}
                  {DETACH_POINT_SOURCES}
                  DELETE chapter WHERE book = $book RETURN NONE;
                  DELETE $book RETURN NONE;
-                 COMMIT;"
+                 {TOPIC_WRITE} COMMIT;"
                 ))
+                .bind(("topic_revision", mutation.revision))
+                .bind(("topic_updates", mutation.updates()))
+                .bind(("topic_changed", mutation.dirty))
                 .bind(("book", RecordId::new("book", book_id.to_owned())))
         })
         .await?;

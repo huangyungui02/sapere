@@ -10,7 +10,10 @@ use crate::podcast::{
 };
 
 use super::{
-    Library, PointRetention, database_error, points::DETACH_POINT_SOURCES, write_transaction,
+    Library, PointRetention, database_error,
+    points::DETACH_POINT_SOURCES,
+    topics::{TOPIC_GUARD, TOPIC_WRITE},
+    write_transaction,
 };
 
 #[derive(Clone, Serialize, SurrealValue)]
@@ -359,10 +362,17 @@ impl Library {
             .map_err(database_error)?;
         let podcast = podcast.ok_or("书库中没有这期播客。")?;
         let delete_points = point_retention.delete_statement();
+        let mutation = self
+            .source_topic_deletion(
+                "SELECT VALUE id FROM $source_record",
+                episode.clone(),
+                point_retention,
+            )
+            .await?;
         write_transaction(|| {
             self.db
                 .query(format!(
-                    "BEGIN;
+                    "BEGIN; {TOPIC_GUARD}
                  LET $sources = [$episode];
                  {delete_points}
                  {DETACH_POINT_SOURCES}
@@ -371,8 +381,11 @@ impl Library {
                  IF array::len($remaining) = 0 {{
                     DELETE $podcast RETURN NONE;
                  }};
-                 COMMIT;"
+                 {TOPIC_WRITE} COMMIT;"
                 ))
+                .bind(("topic_revision", mutation.revision))
+                .bind(("topic_updates", mutation.updates()))
+                .bind(("topic_changed", mutation.dirty))
                 .bind(("episode", episode.clone()))
                 .bind(("podcast", podcast.clone()))
         })
@@ -390,17 +403,27 @@ impl Library {
         let _import = self.podcast_import.lock().await;
         let _access = self.access.lock().await;
         let delete_points = point_retention.delete_statement();
+        let mutation = self
+            .source_topic_deletion(
+                "SELECT VALUE id FROM episode WHERE podcast = $source_record",
+                RecordId::new("podcast", podcast_id.to_owned()),
+                point_retention,
+            )
+            .await?;
         write_transaction(|| {
             self.db
                 .query(format!(
-                    "BEGIN;
+                    "BEGIN; {TOPIC_GUARD}
                  LET $sources = SELECT VALUE id FROM episode WHERE podcast = $podcast;
                  {delete_points}
                  {DETACH_POINT_SOURCES}
                  DELETE episode WHERE podcast = $podcast RETURN NONE;
                  DELETE $podcast RETURN NONE;
-                 COMMIT;"
+                 {TOPIC_WRITE} COMMIT;"
                 ))
+                .bind(("topic_revision", mutation.revision))
+                .bind(("topic_updates", mutation.updates()))
+                .bind(("topic_changed", mutation.dirty))
                 .bind(("podcast", RecordId::new("podcast", podcast_id.to_owned())))
         })
         .await

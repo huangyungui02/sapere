@@ -31,6 +31,7 @@
   let mobileOpen = $state(false);
   let knowledgeFilter = $state<PointStatus | "all">("all");
   let knowledgeQuery = $state("");
+  let knowledgeTopic = $state("");
   const themeStorageKey = "sapere-theme";
 
   let pointMergeOpen = $state(false);
@@ -267,6 +268,11 @@
             busy={workspace.busy}
             bind:filter={knowledgeFilter}
             bind:query={knowledgeQuery}
+            bind:topicFilter={knowledgeTopic}
+            topics={workspace.topics}
+            classificationProgress={workspace.classificationProgress}
+            classificationResult={workspace.classificationResult}
+            onClassify={() => workspace.classifyPoints()}
             onReview={() => openReview()}
             onSelect={openReview}
           />

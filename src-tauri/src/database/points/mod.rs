@@ -13,7 +13,11 @@ use crate::{
     providers::gemini::{ChatTurn, GeminiClient, ThinkingLevel, thinking_levels_for_model},
 };
 
-use super::{Library, database_error, write_transaction};
+use super::{
+    Library, database_error,
+    topics::{TOPIC_GUARD, TOPIC_WRITE},
+    write_transaction,
+};
 
 mod merges;
 pub(crate) use merges::{MergedPointDeletion, PointChanges};
@@ -103,6 +107,7 @@ pub(crate) struct Point {
     #[serde(skip)]
     source: Option<RecordId>,
     pub(crate) merged_into: Option<String>,
+    pub(crate) topic_id: Option<String>,
     pub(crate) source_kind: String,
     pub(crate) source_id: String,
     pub(crate) source_deleted: bool,
@@ -301,14 +306,34 @@ impl Library {
             Some(now_millis())
         };
         let _access = self.access.lock().await;
-        self.db
-            .query("UPDATE $record SET status = $status, reviewed_at = $reviewed_at WHERE merged_into = NONE RETURN NONE;")
-            .bind(("record", RecordId::new("point", point_id.to_owned())))
-            .bind(("status", status.to_owned()))
-            .bind(("reviewed_at", reviewed_at))
-            .await
-            .and_then(|response| response.check())
-            .map_err(database_error)?;
+        let record = RecordId::new("point", point_id.to_owned());
+        let mut mutation = self.topic_mutation().await?;
+        let point = self
+            .topic_points(Value::RecordId(record.clone()))
+            .await?
+            .pop()
+            .ok_or("找不到这条认知要点。")?;
+        if point.merged_into.is_none() {
+            let mut topic = point.topic.clone();
+            if point.status != status {
+                mutation.remove(&point)?;
+                if status == "useful" {
+                    if topic.is_none() {
+                        topic = mutation.match_embedding(point.embedding.as_deref());
+                    }
+                    mutation.add(topic.as_ref(), point.embedding.as_deref())?;
+                }
+            }
+            write_transaction(|| self.db.query(format!("BEGIN; {TOPIC_GUARD}
+                LET $updated = UPDATE $record SET status = $status, reviewed_at = $reviewed_at, topic = $topic
+                    WHERE merged_into = NONE RETURN VALUE id;
+                IF array::len($updated) != 1 {{ THROW '要点已更新，请重试。'; }};
+                {TOPIC_WRITE} COMMIT;"))
+                .bind(("record", record.clone())).bind(("status", status.to_owned()))
+                .bind(("reviewed_at", reviewed_at)).bind(("topic", topic.clone()))
+                .bind(("topic_revision", mutation.revision)).bind(("topic_updates", mutation.updates()))
+                .bind(("topic_changed", mutation.dirty))).await?;
+        }
         self.find_point(point_id)
             .await?
             .ok_or_else(|| "找不到这条认知要点。".into())
@@ -321,12 +346,31 @@ impl Library {
             .await;
         let _chat = lock.lock().await;
         let _access = self.access.lock().await;
-        self.db
-            .query("DELETE $record WHERE merged_into = NONE AND is_merge != true RETURN NONE;")
-            .bind(("record", RecordId::new("point", point_id.to_owned())))
-            .await
-            .and_then(|response| response.check())
-            .map_err(database_error)?;
+        let record = RecordId::new("point", point_id.to_owned());
+        let mut mutation = self.topic_mutation().await?;
+        let point = self
+            .topic_points(Value::RecordId(record.clone()))
+            .await?
+            .pop();
+        if let Some(point) =
+            point.filter(|point| point.merged_into.is_none() && point.is_merge != Some(true))
+        {
+            mutation.remove(&point)?;
+            mutation.dirty = true;
+            write_transaction(|| {
+                self.db
+                    .query(format!(
+                        "BEGIN; {TOPIC_GUARD}
+                DELETE $record WHERE merged_into = NONE AND is_merge != true RETURN NONE;
+                {TOPIC_WRITE} COMMIT;"
+                    ))
+                    .bind(("record", record.clone()))
+                    .bind(("topic_revision", mutation.revision))
+                    .bind(("topic_updates", mutation.updates()))
+                    .bind(("topic_changed", mutation.dirty))
+            })
+            .await?;
+        }
         Ok(())
     }
 
@@ -431,6 +475,7 @@ impl Library {
             .query(format!(
                 "SELECT source, content, status, position ?? 0 AS position,
                     IF merged_into != NONE {{ <string> record::id(merged_into) }} ELSE {{ NONE }} AS merged_into,
+                    IF topic != NONE {{ <string> record::id(topic) }} ELSE {{ NONE }} AS topic_id,
                     created_at, reviewed_at, messages, <string> record::id(id) AS point_id,
                     {POINT_SOURCE_FIELDS} FROM $target;"
             ))

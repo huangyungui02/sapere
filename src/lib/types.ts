@@ -92,10 +92,24 @@ export type PointItem = {
   content: string;
   status: PointStatus;
   merged_into: string | null;
+  topic_id: string | null;
   position: number;
   created_at: number;
   reviewed_at: number | null;
   messages: PointMessage[];
+};
+
+export type Topic = {
+  topic_id: string;
+  name: string;
+  member_count: number;
+};
+
+export type ClassificationResult = {
+  new_topics: number;
+  classified_points: number;
+  other_points: number;
+  up_to_date: boolean;
 };
 
 export type PointChanges = {

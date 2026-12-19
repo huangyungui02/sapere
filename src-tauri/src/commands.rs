@@ -7,9 +7,10 @@ use tauri::{
 
 use crate::{
     database::{
-        BookListItem, BookPreview, ContentChatSource, Library, MergedPointDeletion, PodcastEpisode,
-        PodcastMetadata, Point, PointChanges, PointChatDelta, PointMessage, PointRetention,
-        PointSource, SettingsView, SimilarPoint, Thought, ThoughtChatEvent,
+        BookListItem, BookPreview, ClassificationResult, ContentChatSource, Library,
+        MergedPointDeletion, PodcastEpisode, PodcastMetadata, Point, PointChanges, PointChatDelta,
+        PointMessage, PointRetention, PointSource, SettingsView, SimilarPoint, Thought,
+        ThoughtChatEvent, Topic,
     },
     epub::{analysis, chapters},
     podcast::ExtractProgress,
@@ -145,6 +146,23 @@ pub(crate) async fn delete_episode(
     library: State<'_, Library>,
 ) -> Result<(), String> {
     library.delete_episode(&episode_id, point_retention).await
+}
+
+#[tauri::command]
+pub(crate) async fn list_topics(library: State<'_, Library>) -> Result<Vec<Topic>, String> {
+    library.list_topics().await
+}
+
+#[tauri::command]
+pub(crate) async fn classify_points(
+    library: State<'_, Library>,
+    on_progress: Channel<String>,
+) -> Result<ClassificationResult, String> {
+    library
+        .classify_points(|message| {
+            let _ = on_progress.send(message.to_owned());
+        })
+        .await
 }
 
 #[tauri::command]

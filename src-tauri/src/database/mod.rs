@@ -5,6 +5,7 @@ mod podcasts;
 mod points;
 mod settings;
 mod thoughts;
+mod topics;
 mod youtube;
 
 use std::{
@@ -33,6 +34,7 @@ pub(crate) use points::{
 };
 pub(crate) use settings::SettingsView;
 pub(crate) use thoughts::{Thought, ThoughtChatEvent};
+pub(crate) use topics::{ClassificationResult, Topic};
 
 pub struct Library {
     pub(super) db: Surreal<Any>,
@@ -42,6 +44,7 @@ pub struct Library {
     pub(super) chat_locks: Mutex<HashMap<RecordId, Weak<Mutex<()>>>>,
     pub(super) podcast_import: Mutex<()>,
     youtube_import: Mutex<()>,
+    classification: Mutex<()>,
 }
 
 impl Library {
@@ -80,6 +83,7 @@ impl Library {
             chat_locks: Mutex::new(HashMap::new()),
             podcast_import: Mutex::new(()),
             youtube_import: Mutex::new(()),
+            classification: Mutex::new(()),
         })
     }
 

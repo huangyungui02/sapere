@@ -60,6 +60,8 @@ pub fn run() {
             commands::summarize_book,
             commands::delete_book,
             commands::list_points,
+            commands::list_topics,
+            commands::classify_points,
             commands::list_similar_points,
             commands::draft_point_merge,
             commands::save_point_merge,
