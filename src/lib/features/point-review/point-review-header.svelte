@@ -4,9 +4,9 @@
   import type { PointStatus } from "#lib/types.js";
 
   const STATUS_TABS: { value: PointStatus; label: string }[] = [
-    { value: "inbox", label: "待回顾" },
-    { value: "useful", label: "有用" },
-    { value: "skipped", label: "跳过" },
+    { value: "pending", label: "待回顾" },
+    { value: "curated", label: "已沉淀" },
+    { value: "uncurated", label: "未沉淀" },
   ];
 
   let {

@@ -50,7 +50,7 @@ impl Library {
                     points
                         .remove(id)
                         .filter(|point| {
-                            point.merged_into.is_none() && (index == 0 || point.status == "useful")
+                            point.merged_into.is_none() && (index == 0 || point.status == "curated")
                         })
                         .map(|point| point.content)
                         .ok_or("部分卡片已无法合并。".to_owned())
@@ -111,7 +111,7 @@ impl Library {
             .await?;
         if originals.len() != records.len()
             || originals.iter().any(|point| {
-                point.merged_into.is_some() || (point.id != records[0] && point.status != "useful")
+                point.merged_into.is_some() || (point.id != records[0] && point.status != "curated")
             })
         {
             return Err("部分卡片已无法合并。".into());
@@ -135,12 +135,12 @@ impl Library {
                 .query(format!(
                     "BEGIN; {TOPIC_GUARD}
                      LET $available = SELECT VALUE id FROM $records
-                         WHERE merged_into = NONE AND (id = $records[0] OR status = 'useful');
+                         WHERE merged_into = NONE AND (id = $records[0] OR status = 'curated');
                      IF array::len($available) != array::len($records) {{
                          THROW '部分卡片已无法合并。';
                      }};
                      CREATE $merged SET is_merge = true, content = $content,
-                         embedding = $embedding, topic = $topic, status = 'useful', created_at = $timestamp,
+                         embedding = $embedding, topic = $topic, status = 'curated', created_at = $timestamp,
                          reviewed_at = $timestamp, messages = [] RETURN NONE;
                      UPDATE $records SET merged_into = $merged RETURN NONE;
                      {TOPIC_WRITE} COMMIT;",
@@ -216,7 +216,7 @@ impl Library {
             self.db
                 .query(format!(
                     "BEGIN; {TOPIC_GUARD}
-                     UPDATE $restored SET status = 'useful', reviewed_at = $timestamp,
+                     UPDATE $restored SET status = 'curated', reviewed_at = $timestamp,
                          merged_into = NONE RETURN NONE;
                      DELETE $deleted RETURN NONE;
                      {TOPIC_WRITE} COMMIT;",
@@ -310,12 +310,12 @@ mod tests {
         let mut embedding = vec![0.0; EMBEDDING_DIMENSIONS];
         embedding[0] = 1.0;
         for (id, status) in [
-            ("main", "inbox"),
-            ("a", "useful"),
-            ("b", "useful"),
-            ("c", "useful"),
-            ("d", "useful"),
-            ("skipped", "skipped"),
+            ("main", "pending"),
+            ("a", "curated"),
+            ("b", "curated"),
+            ("c", "curated"),
+            ("d", "curated"),
+            ("uncurated", "uncurated"),
         ] {
             library
                 .db
@@ -343,10 +343,10 @@ mod tests {
             .unwrap();
 
         let main = RecordId::new("point", "main");
-        let skipped = RecordId::new("point", "skipped");
+        let uncurated = RecordId::new("point", "uncurated");
         assert!(
             library
-                .commit_point_merge(&[main.clone(), skipped], "无效草稿", &embedding)
+                .commit_point_merge(&[main.clone(), uncurated], "无效草稿", &embedding)
                 .await
                 .is_err()
         );
@@ -370,12 +370,12 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(merged.source_kind, "merged");
-        assert_eq!(merged.status, "useful");
+        assert_eq!(merged.status, "curated");
         assert_eq!(merged.content, "编辑后的正文");
         assert!(!merged.source_deleted);
         assert!(merged.messages.is_empty());
         let matches = library
-            .list_similar_points("skipped")
+            .list_similar_points("uncurated")
             .await
             .unwrap()
             .unwrap();
@@ -410,15 +410,15 @@ mod tests {
         );
         assert_eq!(
             library
-                .update_point_status("skipped", "useful")
+                .update_point_status("uncurated", "curated")
                 .await
                 .unwrap()
                 .status,
-            "useful"
+            "curated"
         );
         let outer_inputs = [
             RecordId::new("point", merged.point_id.clone()),
-            RecordId::new("point", "skipped"),
+            RecordId::new("point", "uncurated"),
         ];
         let outer = library
             .commit_point_merge(&outer_inputs, "再次合并", &embedding)
@@ -429,7 +429,7 @@ mod tests {
         else {
             panic!("expected merged sources")
         };
-        assert_eq!(points[0].content, "skipped");
+        assert_eq!(points[0].content, "uncurated");
         assert_eq!(points[1].content, "编辑后的正文");
 
         let restored = library
@@ -442,7 +442,7 @@ mod tests {
             restored
                 .updated
                 .iter()
-                .all(|p| p.status == "useful" && p.merged_into.is_none())
+                .all(|p| p.status == "curated" && p.merged_into.is_none())
         );
         assert_eq!(
             library.find_point("b").await.unwrap().unwrap().merged_into,
@@ -458,7 +458,7 @@ mod tests {
             restored_inner
                 .updated
                 .iter()
-                .any(|p| p.point_id == "main" && p.status == "useful")
+                .any(|p| p.point_id == "main" && p.status == "curated")
         );
         assert!(library.find_point("a").await.unwrap().is_none());
         let surviving_inputs = ["main", "b", "c", "d"].map(|id| RecordId::new("point", id));
@@ -468,7 +468,7 @@ mod tests {
             .unwrap();
         let outer_inputs = [
             RecordId::new("point", inner.point_id),
-            RecordId::new("point", "skipped"),
+            RecordId::new("point", "uncurated"),
         ];
         let outer = library
             .commit_point_merge(&outer_inputs, "删除整个合并", &embedding)

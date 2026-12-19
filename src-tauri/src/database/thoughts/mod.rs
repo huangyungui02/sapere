@@ -388,7 +388,7 @@ mod tests {
             ).unwrap();
             let content = "主动回忆有助于检验理解和巩固记忆。";
             let embedding = client.embed_points(&[content.into()]).await.unwrap().remove(0);
-            library.db.query("CREATE point:example SET is_merge = true, status = 'useful', content = $content, embedding = $embedding;")
+            library.db.query("CREATE point:example SET is_merge = true, status = 'curated', content = $content, embedding = $embedding;")
                 .bind(("content", content))
                 .bind(("embedding", embedding))
                 .await.unwrap().check().unwrap();

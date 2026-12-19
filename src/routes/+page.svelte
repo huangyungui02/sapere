@@ -231,7 +231,7 @@
       <WorkspaceSidebar
         view={homeView}
         {thinking}
-        inboxCount={workspace.inboxPointCount}
+        pendingCount={workspace.pendingPointCount}
         busy={workspace.busy}
         inert={pointMergeOpen}
         bind:mobileOpen

@@ -367,7 +367,7 @@ mod tests {
                 assert!(library.get(&expected_id).await.is_err());
                 let retained = library.list_points().await.unwrap();
                 assert_eq!(retained.len(), 1);
-                assert_eq!(retained[0].status, "inbox");
+                assert_eq!(retained[0].status, "pending");
                 assert!(retained[0].source_deleted);
                 assert!(
                     library
@@ -423,7 +423,7 @@ mod tests {
                     .into_iter()
                     .find(|point| !point.source_deleted)
                     .unwrap();
-                library.update_point_status(&new_point.point_id, "useful").await.unwrap();
+                library.update_point_status(&new_point.point_id, "curated").await.unwrap();
                 library.delete(&expected_id, PointRetention::DeleteAll).await.unwrap();
                 assert_eq!(library.list_points().await.unwrap(), retained);
                 library.shutdown().await.unwrap();

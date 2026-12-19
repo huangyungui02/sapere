@@ -45,7 +45,7 @@
     onMergeOpenChange: (open: boolean) => void;
   } = $props();
 
-  let activeTab = $state<PointStatus>(untrack(() => initialPoint?.status ?? "inbox"));
+  let activeTab = $state<PointStatus>(untrack(() => initialPoint?.status ?? "pending"));
   let activePointId = $state<string | null>(untrack(() => initialPoint?.point_id ?? null));
   let expandedPointId = $state<string | null>(null);
   let showSource = $state(false);
@@ -62,15 +62,15 @@
   const availablePoints = $derived(points.filter((item) => !item.merged_into));
   const pointsById = $derived(new Map(points.map((item) => [item.point_id, item])));
   const counts = $derived.by(() => {
-    let inbox = 0;
-    let useful = 0;
-    let skipped = 0;
+    let pending = 0;
+    let curated = 0;
+    let uncurated = 0;
     for (const item of availablePoints) {
-      if (item.status === "inbox") inbox += 1;
-      else if (item.status === "useful") useful += 1;
-      else if (item.status === "skipped") skipped += 1;
+      if (item.status === "pending") pending += 1;
+      else if (item.status === "curated") curated += 1;
+      else if (item.status === "uncurated") uncurated += 1;
     }
-    return { inbox, useful, skipped };
+    return { pending, curated, uncurated };
   });
 
   const filteredPoints = $derived(availablePoints.filter((item) => item.status === activeTab));
@@ -87,9 +87,9 @@
   const currentPoint = $derived(currentIndex >= 0 ? filteredPoints[currentIndex] : null);
   const currentPointId = $derived(currentPoint?.point_id);
   const stackExpanded = $derived(currentPointId === expandedPointId);
-  const usefulCount = $derived(counts.useful);
+  const curatedCount = $derived(counts.curated);
   const similarPoints = $derived(
-    currentPointId && usefulCount && isTauri()
+    currentPointId && curatedCount && isTauri()
       ? invoke<SimilarPoint[] | null>("list_similar_points", { pointId: currentPointId })
       : [],
   );
@@ -123,7 +123,7 @@
   function stackPreviews(matches: SimilarPoint[]): SimilarPointCard[] {
     return matches.flatMap((match) => {
       const point = pointsById.get(match.point_id);
-      return point?.status === "useful" && !point.merged_into
+      return point?.status === "curated" && !point.merged_into
         ? [{ point, similarity: match.similarity }]
         : [];
     });
@@ -228,7 +228,7 @@
 
   function handleMerged(changes: PointChanges, merged: PointItem) {
     onPointsChanged(changes);
-    activeTab = "useful";
+    activeTab = "curated";
     showSource = false;
     selectPoint(merged);
     mergePointIds = null;

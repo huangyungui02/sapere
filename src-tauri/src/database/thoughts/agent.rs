@@ -64,7 +64,7 @@ impl Tool for SearchKnowledge {
     type Error = ToolExecutionError;
 
     fn description(&self) -> String {
-        "搜索用户保存并标记为有用的、可能对当前思考有所启发的观点。".into()
+        "检索用户已沉淀的、可能对当前思考有所启发的知识卡片。".into()
     }
 
     fn parameters(&self) -> serde_json::Value {
@@ -114,7 +114,7 @@ async fn search_knowledge(
         "SELECT point_id, content, {POINT_SOURCE_FIELDS}, similarity FROM (
             SELECT id, <string> record::id(id) AS point_id, content, source, source_snapshot, is_merge,
                 vector::similarity::cosine(embedding, $embedding) AS similarity
-            FROM point WHERE status = 'useful' AND merged_into = NONE AND embedding != NONE
+            FROM point WHERE status = 'curated' AND merged_into = NONE AND embedding != NONE
             ORDER BY similarity DESC, point_id ASC LIMIT 8
         ) ORDER BY similarity DESC, point_id ASC;"
     ))
@@ -199,7 +199,7 @@ mod tests {
     use crate::{database::Library, providers::gemini::EMBEDDING_DIMENSIONS};
 
     #[test]
-    fn search_returns_ranked_active_useful_points_with_sources() {
+    fn search_returns_ranked_active_curated_points_with_sources() {
         crate::application_runtime().unwrap().block_on(async {
             let root = tempfile::tempdir().unwrap();
             let library = Library::open(root.path(), false).await.unwrap();
@@ -210,12 +210,12 @@ mod tests {
             library.db.query(
                 "CREATE book:book SET title = '学习', authors = ['作者'];
                  CREATE chapter:chapter SET book = book:book, number = 1, title = '回忆';
-                 CREATE point:book SET source = chapter:chapter, position = 0, content = '主动回忆', status = 'useful', embedding = $embedding;
-                 CREATE point:merged SET is_merge = true, content = '间隔学习', status = 'useful', embedding = $related;
-                 CREATE point:child SET content = '已合并', status = 'useful', merged_into = point:merged, embedding = $embedding;
-                 CREATE point:inbox SET content = '待回顾', status = 'inbox', embedding = $embedding;
-                 CREATE point:skipped SET content = '跳过', status = 'skipped', embedding = $embedding;
-                 CREATE point:missing SET content = '缺少向量', status = 'useful';"
+                 CREATE point:book SET source = chapter:chapter, position = 0, content = '主动回忆', status = 'curated', embedding = $embedding;
+                 CREATE point:merged SET is_merge = true, content = '间隔学习', status = 'curated', embedding = $related;
+                 CREATE point:child SET content = '已合并', status = 'curated', merged_into = point:merged, embedding = $embedding;
+                 CREATE point:pending SET content = '待回顾', status = 'pending', embedding = $embedding;
+                 CREATE point:uncurated SET content = '跳过', status = 'uncurated', embedding = $embedding;
+                 CREATE point:missing SET content = '缺少向量', status = 'curated';"
             ).bind(("embedding", embedding.clone())).bind(("related", related))
                 .await.unwrap().check().unwrap();
             let matches = search_knowledge(&library.db, embedding).await.unwrap();

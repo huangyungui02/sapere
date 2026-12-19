@@ -50,8 +50,8 @@
         <Button type="button" variant="outline" disabled={busy} onclick={() => target && onConfirm(target, "keep_all")}>
           保留所有
         </Button>
-        <Button type="button" variant="outline" disabled={busy} onclick={() => target && onConfirm(target, "keep_useful")}>
-          保留有用
+        <Button type="button" variant="outline" disabled={busy} onclick={() => target && onConfirm(target, "keep_curated")}>
+          保留已沉淀
         </Button>
         <Button type="button" variant="destructive" disabled={busy} onclick={() => target && onConfirm(target, "delete_all")}>
           全部删除

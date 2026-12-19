@@ -58,8 +58,8 @@ export type SettingsView = {
   has_env_gemini_api_key: boolean;
 };
 
-export type PointStatus = "inbox" | "useful" | "skipped";
-export type PointRetention = "keep_all" | "keep_useful" | "delete_all";
+export type PointStatus = "pending" | "curated" | "uncurated";
+export type PointRetention = "keep_all" | "keep_curated" | "delete_all";
 export type MergedPointDeletion = "restore" | "delete_all";
 
 export type PointMessage = {

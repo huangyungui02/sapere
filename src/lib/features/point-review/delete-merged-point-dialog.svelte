@@ -56,7 +56,7 @@
     <Dialog.Header>
       <Dialog.Title>删除合并卡片</Dialog.Title>
       <Dialog.Description>
-        恢复卡片会把本次合并前的卡片放回「有用」。一起删除会同时移除所有层级的参与卡片。
+        恢复卡片会把本次合并前的卡片放回「已沉淀」。一起删除会同时移除所有层级的参与卡片。
       </Dialog.Description>
     </Dialog.Header>
     {#if error}

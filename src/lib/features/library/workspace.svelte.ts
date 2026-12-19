@@ -47,9 +47,9 @@ export class LibraryWorkspace {
   });
 
   inDetailView = $derived(Boolean(this.reviewMode || this.preview || this.podcast || this.video));
-  inboxPointCount = $derived(
+  pendingPointCount = $derived(
     this.points.reduce(
-      (count, item) => count + (item.status === "inbox" && !item.merged_into ? 1 : 0),
+      (count, item) => count + (item.status === "pending" && !item.merged_into ? 1 : 0),
       0,
     ),
   );

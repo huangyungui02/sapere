@@ -10,6 +10,7 @@ const MIGRATIONS: &[(i64, &str)] = &[
     (6, include_str!("006_thoughts.surql")),
     (7, include_str!("007_topics.surql")),
     (8, include_str!("008_video_points.surql")),
+    (9, include_str!("009_point_curation.surql")),
 ];
 
 pub(super) async fn run(db: &Surreal<Any>) -> Result<(), String> {
@@ -82,7 +83,9 @@ mod tests {
                  CREATE book:example SET book_id = 'example', title = '书籍', authors = [], text_characters = 33;
                  CREATE podcast:example SET podcast_id = 'example', title = '节目';
                  CREATE episode:example SET episode_id = 'example', podcast = podcast:example, title = '单集';
-                 CREATE point:example SET merge_position = 0, merged_into = point:merged;",
+                 CREATE point:example SET merge_position = 0, merged_into = point:merged, status = 'inbox';
+                 CREATE point:curated SET status = 'useful', content = '保留的卡片', reviewed_at = 123;
+                 CREATE point:uncurated SET status = 'skipped', content = '跳过的卡片', reviewed_at = 456;",
             )
             .await
             .unwrap();
@@ -92,7 +95,7 @@ mod tests {
 
             for _ in 0..2 {
                 let library = Library::open(root.path(), false).await.unwrap();
-                assert_eq!(schema_version(&library.db).await.unwrap(), 8);
+                assert_eq!(schema_version(&library.db).await.unwrap(), 9);
                 let video = library.open_youtube_video("M7lc1UVf-VE").await.unwrap();
                 assert_eq!(video.channel, "频道");
                 assert_eq!(video.channel_id, "example");
@@ -107,7 +110,12 @@ mod tests {
                      AND youtube_channel:example.channel_id = NONE
                      AND book:example.book_id = NONE AND book:example.text_characters = NONE
                      AND podcast:example.podcast_id = NONE AND episode:example.episode_id = NONE
-                     AND point:example.merge_position = NONE AND point:example.merged_into = point:merged;",
+                     AND point:example.merge_position = NONE AND point:example.merged_into = point:merged
+                     AND point:example.status = 'pending'
+                     AND point:curated.status = 'curated' AND point:curated.reviewed_at = 123
+                     AND point:curated.content = '保留的卡片'
+                     AND point:uncurated.status = 'uncurated' AND point:uncurated.reviewed_at = 456
+                     AND point:uncurated.content = '跳过的卡片';",
                 ).await.unwrap();
                 assert_eq!(response.take::<Option<bool>>(0).unwrap(), Some(true));
                 library.shutdown().await.unwrap();
@@ -120,13 +128,13 @@ mod tests {
         crate::application_runtime().unwrap().block_on(async {
             let root = tempfile::tempdir().unwrap();
             let library = Library::open(root.path(), false).await.unwrap();
-            assert_eq!(schema_version(&library.db).await.unwrap(), 8);
+            assert_eq!(schema_version(&library.db).await.unwrap(), 9);
 
             let sql = "DEFINE TABLE migration_test; THROW 'migration failed';";
-            let error = apply(&library.db, 9, sql).await.unwrap_err();
-            assert!(error.contains("009"));
+            let error = apply(&library.db, 10, sql).await.unwrap_err();
+            assert!(error.contains("010"));
             assert!(error.contains("migration failed"));
-            assert_eq!(schema_version(&library.db).await.unwrap(), 8);
+            assert_eq!(schema_version(&library.db).await.unwrap(), 9);
             let mut response = library
                 .db
                 .query("RETURN (INFO FOR DB).tables.migration_test;")
@@ -134,11 +142,11 @@ mod tests {
                 .unwrap();
             assert_eq!(response.take::<Option<String>>(0).unwrap(), None);
 
-            apply(&library.db, 9, "DEFINE TABLE migration_test;")
+            apply(&library.db, 10, "DEFINE TABLE migration_test;")
                 .await
                 .unwrap();
-            assert_eq!(schema_version(&library.db).await.unwrap(), 9);
-            assert!(run(&library.db).await.unwrap_err().contains("最高支持 8"));
+            assert_eq!(schema_version(&library.db).await.unwrap(), 10);
+            assert!(run(&library.db).await.unwrap_err().contains("最高支持 9"));
             library.shutdown().await.unwrap();
         });
     }

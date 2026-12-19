@@ -6,7 +6,7 @@
     Podcast,
     Video,
     SkipForward,
-    ThumbsUp,
+    Bookmark,
     Trash2,
   } from "@lucide/svelte";
   import { Button } from "#lib/components/ui/button/index.js";
@@ -70,17 +70,15 @@
   {#if reviewActions}
     <div class="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2 border-t border-border/60 bg-muted/20 px-6 py-3 sm:px-8">
       <div class="flex flex-wrap items-center gap-2">
-        {#if point.status !== "useful"}
-          <Button
-            variant={point.status === "inbox" ? "default" : "outline"}
-            size="sm"
-            disabled={reviewActions.disabled}
-            onclick={() => reviewActions?.onSetStatus("useful")}
-          >
-            <ThumbsUp data-icon="inline-start" aria-hidden="true" />
-            有用
-          </Button>
-        {/if}
+        <Button
+          variant={point.status === "curated" ? "outline" : "default"}
+          size="sm"
+          disabled={reviewActions.disabled}
+          onclick={() => reviewActions?.onSetStatus(point.status === "curated" ? "pending" : "curated")}
+        >
+          <Bookmark data-icon="inline-start" fill={point.status === "curated" ? "currentColor" : "none"} aria-hidden="true" />
+          {point.status === "curated" ? "取消沉淀" : "沉淀"}
+        </Button>
         {#if reviewActions.onMerge}
           <Button
             data-point-merge
@@ -101,17 +99,17 @@
           onclick={reviewActions.onDelete}
         >
           <Trash2 data-icon="inline-start" aria-hidden="true" />
-          移除
+          删除
         </Button>
       </div>
 
-      {#if point.status !== "skipped"}
+      {#if point.status !== "uncurated"}
         <Button
           variant="ghost"
           size="sm"
           class="text-muted-foreground hover:text-foreground"
           disabled={reviewActions.disabled}
-          onclick={() => reviewActions?.onSetStatus("skipped")}
+          onclick={() => reviewActions?.onSetStatus("uncurated")}
         >
           <SkipForward data-icon="inline-start" aria-hidden="true" />
           跳过

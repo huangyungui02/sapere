@@ -30,7 +30,7 @@ const MIN_POINT_SIMILARITY: f64 = 0.9;
 #[serde(rename_all = "snake_case")]
 pub(crate) enum PointRetention {
     KeepAll,
-    KeepUseful,
+    KeepCurated,
     DeleteAll,
 }
 
@@ -38,8 +38,8 @@ impl PointRetention {
     pub(super) fn delete_statement(self) -> &'static str {
         match self {
             Self::KeepAll => "",
-            Self::KeepUseful => {
-                "DELETE point WHERE source IN $sources AND status != 'useful' RETURN NONE;"
+            Self::KeepCurated => {
+                "DELETE point WHERE source IN $sources AND status != 'curated' RETURN NONE;"
             }
             Self::DeleteAll => "DELETE point WHERE source IN $sources RETURN NONE;",
         }
@@ -237,7 +237,7 @@ impl Library {
                          CREATE type::record('point', <string> rand::uuid()) SET
                              source = $source, content = $points[$index],
                              embedding = $embeddings[$index], position = $start + $index,
-                             status = 'inbox', created_at = $created_at, messages = [] RETURN NONE;
+                             status = 'pending', created_at = $created_at, messages = [] RETURN NONE;
                      };
                  };
                  COMMIT;",
@@ -283,7 +283,7 @@ impl Library {
                      SELECT <string> record::id(id) AS point_id,
                          vector::similarity::cosine(embedding, $embedding) AS similarity
                      FROM point
-                     WHERE status = 'useful' AND merged_into = NONE AND id != $record AND embedding != NONE
+                     WHERE status = 'curated' AND merged_into = NONE AND id != $record AND embedding != NONE
                  ) WHERE similarity >= $minimum
                  ORDER BY similarity DESC, point_id ASC;",
             )
@@ -299,7 +299,7 @@ impl Library {
     pub async fn update_point_status(&self, point_id: &str, status: &str) -> Result<Point, String> {
         validate_point_id(point_id)?;
         let status = validate_status(status)?;
-        let reviewed_at = if status == "inbox" {
+        let reviewed_at = if status == "pending" {
             None
         } else {
             Some(now_millis())
@@ -312,17 +312,15 @@ impl Library {
             .await?
             .pop()
             .ok_or("找不到这条知识卡片。")?;
-        if point.merged_into.is_none() {
-            let mut topic = point.topic.clone();
-            if point.status != status {
-                mutation.remove(&point)?;
-                if status == "useful" {
-                    if topic.is_none() {
-                        topic = mutation.match_embedding(point.embedding.as_deref());
-                    }
-                    mutation.add(topic.as_ref(), point.embedding.as_deref())?;
-                }
-            }
+        if point.merged_into.is_none() && point.status != status {
+            mutation.remove(&point)?;
+            let topic = if status == "curated" {
+                let topic = mutation.match_embedding(point.embedding.as_deref());
+                mutation.add(topic.as_ref(), point.embedding.as_deref())?;
+                topic
+            } else {
+                None
+            };
             write_transaction(|| self.db.query(format!("BEGIN; {TOPIC_GUARD}
                 LET $updated = UPDATE $record SET status = $status, reviewed_at = $reviewed_at, topic = $topic
                     WHERE merged_into = NONE RETURN VALUE id;
@@ -666,7 +664,7 @@ pub(super) fn resolve_thinking_level(
 
 fn validate_status(status: &str) -> Result<&str, String> {
     match status {
-        "inbox" | "useful" | "skipped" => Ok(status),
+        "pending" | "curated" | "uncurated" => Ok(status),
         _ => Err("无效的知识卡片状态。".into()),
     }
 }
@@ -834,7 +832,7 @@ mod tests {
 
                 let points = library.list_points().await.unwrap();
                 assert_eq!(points.len(), 4);
-                assert!(points.iter().all(|p| p.status == "inbox"));
+                assert!(points.iter().all(|p| p.status == "pending"));
 
                 let book_point = points
                     .iter()
@@ -848,24 +846,24 @@ mod tests {
                 );
 
                 let updated = library
-                    .update_point_status(&book_point.point_id, "useful")
+                    .update_point_status(&book_point.point_id, "curated")
                     .await
                     .unwrap();
-                assert_eq!(updated.status, "useful");
+                assert_eq!(updated.status, "curated");
                 assert!(updated.reviewed_at.is_some());
 
-                let skipped = library
-                    .update_point_status(&book_point.point_id, "skipped")
+                let uncurated = library
+                    .update_point_status(&book_point.point_id, "uncurated")
                     .await
                     .unwrap();
-                assert_eq!(skipped.status, "skipped");
-                assert!(skipped.reviewed_at.is_some());
+                assert_eq!(uncurated.status, "uncurated");
+                assert!(uncurated.reviewed_at.is_some());
 
                 let reverted = library
-                    .update_point_status(&book_point.point_id, "inbox")
+                    .update_point_status(&book_point.point_id, "pending")
                     .await
                     .unwrap();
-                assert_eq!(reverted.status, "inbox");
+                assert_eq!(reverted.status, "pending");
                 assert!(reverted.reviewed_at.is_none());
 
                 let saved = library
@@ -947,10 +945,10 @@ mod tests {
                         .is_none()
                 );
                 for (point, mut embedding, status) in [
-                    (book_point, vec![1.0, 0.0], "useful"),
-                    (second_book_point, vec![1.0, 0.0], "skipped"),
-                    (podcast_point, vec![9.0, 19.0_f64.sqrt()], "useful"),
-                    (other_podcast_point, vec![0.89, (1.0_f64 - 0.89 * 0.89).sqrt()], "useful"),
+                    (book_point, vec![1.0, 0.0], "curated"),
+                    (second_book_point, vec![1.0, 0.0], "uncurated"),
+                    (podcast_point, vec![9.0, 19.0_f64.sqrt()], "curated"),
+                    (other_podcast_point, vec![0.89, (1.0_f64 - 0.89 * 0.89).sqrt()], "curated"),
                 ] {
                     embedding.resize(EMBEDDING_DIMENSIONS, 0.0);
                     library
@@ -974,7 +972,7 @@ mod tests {
                 assert!((matches[0].similarity - 0.9).abs() < 1e-9);
 
                 library
-                    .update_point_status(&second_book_point.point_id, "useful")
+                    .update_point_status(&second_book_point.point_id, "curated")
                     .await
                     .unwrap();
                 let matches = library
@@ -1000,12 +998,12 @@ mod tests {
                 let podcast = library.open_episode(episode_id).await.unwrap();
                 assert_eq!(podcast.summary.as_deref(), Some("播客摘要。"));
 
-                library.delete(&book_id, PointRetention::KeepUseful).await.unwrap();
+                library.delete(&book_id, PointRetention::KeepCurated).await.unwrap();
                 let after_book_delete = library.list_points().await.unwrap();
                 assert_eq!(after_book_delete.len(), 2);
                 let retained_book = after_book_delete.iter()
                     .find(|point| point.point_id == book_point.point_id).unwrap();
-                assert_eq!(retained_book.status, "useful");
+                assert_eq!(retained_book.status, "curated");
                 assert_eq!(retained_book.source_kind, "book");
                 assert_eq!(retained_book.source_id, book_id);
                 assert_eq!(retained_book.source_title, book_point.source_title);
@@ -1018,13 +1016,13 @@ mod tests {
                     PointSource::Deleted
                 ));
 
-                library.delete_episode(episode_id, PointRetention::KeepUseful).await.unwrap();
+                library.delete_episode(episode_id, PointRetention::KeepCurated).await.unwrap();
                 assert!(library.list_podcasts().await.unwrap().is_empty());
                 let retained = library.list_points().await.unwrap();
                 assert_eq!(retained.len(), 2);
                 let retained_podcast = retained.iter()
                     .find(|point| point.point_id == other_podcast_point.point_id).unwrap();
-                assert_eq!(retained_podcast.status, "useful");
+                assert_eq!(retained_podcast.status, "curated");
                 assert_eq!(retained_podcast.source_id, episode_id);
                 assert_eq!(retained_podcast.source_title, "测试节目");
                 assert_eq!(retained_podcast.source_subtitle.as_deref(), Some("测试单集"));

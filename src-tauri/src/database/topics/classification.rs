@@ -94,7 +94,7 @@ impl Library {
                 if state.classified_revision == Some(state.revision)
                     && state.algorithm_version == Some(ALGORITHM_VERSION)
                 {
-                    let counts: Vec<usize> = self.db.query("SELECT VALUE count() FROM point WHERE status = 'useful' AND merged_into = NONE AND topic = NONE GROUP ALL;")
+                    let counts: Vec<usize> = self.db.query("SELECT VALUE count() FROM point WHERE status = 'curated' AND merged_into = NONE AND topic = NONE GROUP ALL;")
                         .await.and_then(|mut r| r.take(0)).map_err(database_error)?;
                     if self.classification_state().await?.revision != state.revision {
                         continue;
@@ -146,7 +146,7 @@ impl Library {
         state: ClassificationState,
     ) -> Result<Snapshot, String> {
         let topics = self.topic_aggregates().await?;
-        let candidates = self.db.query("SELECT id, content, embedding FROM point WHERE status = 'useful' AND merged_into = NONE AND topic = NONE ORDER BY id;")
+        let candidates = self.db.query("SELECT id, content, embedding FROM point WHERE status = 'curated' AND merged_into = NONE AND topic = NONE ORDER BY id;")
             .await.and_then(|mut r| r.take(0)).map_err(database_error)?;
         Ok(Snapshot {
             state,
@@ -183,7 +183,7 @@ impl Library {
                 LET $target = SELECT VALUE id FROM $assignment.topic;
                 IF array::len($target) != 1 {{ THROW '知识分类数据已更新，请重试。'; }};
                 LET $updated = UPDATE $assignment.points SET topic = $assignment.topic
-                    WHERE status = 'useful' AND merged_into = NONE AND topic = NONE RETURN VALUE id;
+                    WHERE status = 'curated' AND merged_into = NONE AND topic = NONE RETURN VALUE id;
                 IF array::len($updated) != array::len($assignment.points) {{ THROW '知识分类数据已更新，请重试。'; }};
             }};
             {TOPIC_WRITE}
@@ -405,16 +405,16 @@ mod tests {
             CREATE episode:`66112233445566778899aabc` SET podcast = podcast:`66112233445566778899aabb`, title = '单集';")
             .await.unwrap().check().unwrap();
         for (id, status, embedding) in [
-            ("a", "useful", Some(axis(0))),
-            ("b", "useful", Some(axis(0))),
-            ("c", "useful", Some(axis(0))),
-            ("d", "useful", Some(axis(1))),
-            ("e", "useful", Some(axis(1))),
-            ("f", "useful", Some(axis(1))),
-            ("g", "inbox", Some(axis(0))),
-            ("h", "skipped", Some(axis(1))),
-            ("i", "useful", None),
-            ("j", "useful", Some(axis(2))),
+            ("a", "curated", Some(axis(0))),
+            ("b", "curated", Some(axis(0))),
+            ("c", "curated", Some(axis(0))),
+            ("d", "curated", Some(axis(1))),
+            ("e", "curated", Some(axis(1))),
+            ("f", "curated", Some(axis(1))),
+            ("g", "pending", Some(axis(0))),
+            ("h", "uncurated", Some(axis(1))),
+            ("i", "curated", None),
+            ("j", "curated", Some(axis(2))),
         ] {
             library.db.query("CREATE $record SET status = $status, content = $content, created_at = 1,
                 source_snapshot = {kind: 'podcast', id: $content, title: '测试原文'}, messages = [], embedding = $embedding;")
@@ -463,14 +463,15 @@ mod tests {
         );
         assert_topic(&library, &topic, 0, 3).await;
         assert_topic(&library, &other, 1, 3).await;
-        let g = library.update_point_status("g", "useful").await.unwrap();
+        let g = library.update_point_status("g", "curated").await.unwrap();
         assert_eq!(g.topic_id.as_ref(), Some(&topic));
         assert_topic(&library, &topic, 0, 4).await;
-        library.update_point_status("g", "skipped").await.unwrap();
+        let g = library.update_point_status("g", "uncurated").await.unwrap();
+        assert!(g.topic_id.is_none());
         assert_topic(&library, &topic, 0, 3).await;
         assert_eq!(
             library
-                .update_point_status("g", "useful")
+                .update_point_status("g", "curated")
                 .await
                 .unwrap()
                 .topic_id

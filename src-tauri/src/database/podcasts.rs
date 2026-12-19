@@ -508,7 +508,7 @@ mod tests {
                 assert!(
                     retained
                         .iter()
-                        .all(|point| point.status == "inbox" && point.source_deleted)
+                        .all(|point| point.status == "pending" && point.source_deleted)
                 );
 
                 let remaining = library.open_podcast(podcast_id).await.unwrap();
@@ -556,16 +556,16 @@ mod tests {
                     .filter(|point| !point.source_deleted)
                     .collect();
                 assert_eq!(new_points.len(), 3);
-                let useful = library
-                    .update_point_status(&new_points[0].point_id, "useful")
+                let curated = library
+                    .update_point_status(&new_points[0].point_id, "curated")
                     .await
                     .unwrap();
                 library
-                    .update_point_status(&new_points[1].point_id, "skipped")
+                    .update_point_status(&new_points[1].point_id, "uncurated")
                     .await
                     .unwrap();
                 library
-                    .delete_podcast(podcast_id, PointRetention::KeepUseful)
+                    .delete_podcast(podcast_id, PointRetention::KeepCurated)
                     .await
                     .unwrap();
                 assert!(library.open_episode(latest_id).await.is_err());
@@ -576,7 +576,7 @@ mod tests {
                 assert!(
                     after_deletion
                         .iter()
-                        .any(|point| point.point_id == useful.point_id && point.status == "useful")
+                        .any(|point| point.point_id == curated.point_id && point.status == "curated")
                 );
                 assert!(
                     retained

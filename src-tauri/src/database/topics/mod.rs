@@ -64,7 +64,7 @@ pub(super) struct TopicPoint {
 
 impl TopicPoint {
     pub(super) fn active(&self) -> bool {
-        self.status == "useful" && self.merged_into.is_none()
+        self.status == "curated" && self.merged_into.is_none()
     }
 }
 
@@ -169,7 +169,7 @@ impl Library {
     pub async fn list_topics(&self) -> Result<Vec<Topic>, String> {
         let _access = self.access.lock().await;
         self.db.query("SELECT <string> record::id(id) AS topic_id, name,
-            (SELECT count() FROM point WHERE topic = $parent.id AND status = 'useful' AND merged_into = NONE GROUP ALL)[0].count ?? 0 AS member_count
+            (SELECT count() FROM point WHERE topic = $parent.id AND status = 'curated' AND merged_into = NONE GROUP ALL)[0].count ?? 0 AS member_count
             FROM topic ORDER BY name, topic_id;")
             .await.and_then(|mut r| r.take(0)).map_err(database_error)
     }
@@ -204,7 +204,7 @@ impl Library {
         mutation.dirty = !matches!(retention, PointRetention::KeepAll);
         if matches!(retention, PointRetention::DeleteAll) {
             let points: Vec<TopicPoint> = self.db.query(format!(
-                "SELECT id, topic, status, merged_into, is_merge, embedding FROM point WHERE source IN ({source_query}) AND topic != NONE AND status = 'useful' AND merged_into = NONE;"
+                "SELECT id, topic, status, merged_into, is_merge, embedding FROM point WHERE source IN ({source_query}) AND topic != NONE AND status = 'curated' AND merged_into = NONE;"
             )).bind(("source_record", source)).await.and_then(|mut r| r.take(0)).map_err(database_error)?;
             for point in &points {
                 mutation.remove(point)?;
@@ -223,7 +223,7 @@ impl Library {
             topic.vector_count = 0;
             mutation.changed.insert(topic.id.clone());
         }
-        let points: Vec<TopicPoint> = self.db.query("SELECT id, topic, status, merged_into, is_merge, embedding FROM point WHERE topic != NONE AND status = 'useful' AND merged_into = NONE;")
+        let points: Vec<TopicPoint> = self.db.query("SELECT id, topic, status, merged_into, is_merge, embedding FROM point WHERE topic != NONE AND status = 'curated' AND merged_into = NONE;")
             .await.and_then(|mut r| r.take(0)).map_err(database_error)?;
         for point in &points {
             mutation.add(point.topic.as_ref(), point.embedding.as_deref())?;

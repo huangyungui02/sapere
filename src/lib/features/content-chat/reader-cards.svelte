@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Plus, Sparkles, ThumbsUp, Trash2 } from "@lucide/svelte";
+  import { Plus, Sparkles, Bookmark, Trash2 } from "@lucide/svelte";
   import { tick } from "svelte";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Textarea } from "#lib/components/ui/textarea/index.js";
@@ -57,36 +57,37 @@
     <p class="text-sm text-muted-foreground">提取文字稿后即可使用 AI 提取。</p>
   {/if}
   {#each annotations.points as point (point.point_id)}
-    {@const useful = point.status === "useful"}
+    {@const curated = point.status === "curated"}
     {@const merged = Boolean(point.merged_into)}
     <article class="flex flex-col gap-2 rounded-lg border bg-card p-3 text-sm">
-      <p class="text-base leading-relaxed wrap-anywhere whitespace-pre-wrap">{point.content}</p>
-      <div class="flex items-center justify-end gap-1">
+      <p class="text-[15px]/6 font-normal wrap-anywhere whitespace-pre-wrap">{point.content}</p>
+      <div class="flex items-center justify-end gap-2">
         {#if merged}
           <span class="mr-auto text-xs text-muted-foreground">已合并</span>
         {/if}
         <Button
           variant="ghost"
-          size="icon-sm"
-          class={useful ? "text-foreground" : "text-muted-foreground"}
-          aria-label="有用"
-          aria-pressed={useful}
-          title={useful ? "取消有用" : "标记为有用"}
+          size="sm"
+          class={curated ? "text-xs text-foreground" : "text-xs text-muted-foreground"}
+          aria-label={curated ? "已沉淀，取消沉淀" : "沉淀"}
+          aria-pressed={curated}
+          title={curated ? "取消沉淀" : "沉淀"}
           disabled={annotations.busy || merged}
-          onclick={() => annotations.onSetPointStatus(point.point_id, useful ? "inbox" : "useful")}
+          onclick={() => annotations.onSetPointStatus(point.point_id, curated ? "pending" : "curated")}
         >
-          <ThumbsUp fill={useful ? "currentColor" : "none"} aria-hidden="true" />
+          <Bookmark class="size-3.5" data-icon="inline-start" fill={curated ? "currentColor" : "none"} aria-hidden="true" />
+          {curated ? "已沉淀" : "沉淀"}
         </Button>
         <Button
           variant="ghost"
           size="icon-sm"
-          class="text-muted-foreground hover:text-destructive"
+          class="text-muted-foreground/65 hover:text-destructive"
           aria-label="删除知识卡片"
           title="删除知识卡片"
           disabled={annotations.busy || merged}
           onclick={() => annotations.onDeletePoint(point.point_id)}
         >
-          <Trash2 aria-hidden="true" />
+          <Trash2 class="size-3.5" aria-hidden="true" />
         </Button>
       </div>
     </article>

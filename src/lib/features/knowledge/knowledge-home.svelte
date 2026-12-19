@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Archive, CheckCircle2, ChevronRight, Folder, Inbox, Layers, Search, Sparkles, X } from "@lucide/svelte";
+  import { Archive, BookmarkCheck, ChevronRight, Folder, Inbox, Layers, Search, Sparkles, X } from "@lucide/svelte";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Spinner } from "#lib/components/ui/spinner/index.js";
   import * as InputGroup from "#lib/components/ui/input-group/index.js";
@@ -21,27 +21,27 @@
   } = $props();
 
   const statusLabels: Record<PointStatus, string> = {
-    inbox: "待回顾", useful: "有用", skipped: "跳过",
+    pending: "待回顾", curated: "已沉淀", uncurated: "未沉淀",
   };
   const filters = [
     { id: "all", label: "全部卡片", icon: Layers },
-    { id: "inbox", label: "待回顾", icon: Inbox },
-    { id: "useful", label: "有用", icon: CheckCircle2 },
-    { id: "skipped", label: "跳过", icon: Archive },
+    { id: "pending", label: "待回顾", icon: Inbox },
+    { id: "curated", label: "已沉淀", icon: BookmarkCheck },
+    { id: "uncurated", label: "未沉淀", icon: Archive },
   ] as const;
 
   let listViewport: HTMLDivElement;
   const available = $derived(points.filter((point) => !point.merged_into));
   const counts = $derived({
     all: available.length,
-    inbox: available.filter((point) => point.status === "inbox").length,
-    useful: available.filter((point) => point.status === "useful").length,
-    skipped: available.filter((point) => point.status === "skipped").length,
+    pending: available.filter((point) => point.status === "pending").length,
+    curated: available.filter((point) => point.status === "curated").length,
+    uncurated: available.filter((point) => point.status === "uncurated").length,
   });
   const topicCounts = $derived.by(() => {
     const counts = new Map<string, number>();
     for (const point of available) {
-      if (point.status !== "useful") continue;
+      if (point.status !== "curated") continue;
       const key = point.topic_id ?? "other";
       counts.set(key, (counts.get(key) ?? 0) + 1);
     }
@@ -61,19 +61,21 @@
   ]);
   const selected = $derived([...statusItems, ...topicItems].find((item) => item.id === selection) ?? statusItems[0]);
   const selectedTopic = $derived(selected.id.startsWith("topic:") ? selected.id.slice(6) : "");
+  const canSearch = $derived(selected.id === "all" || selected.id === "curated" || Boolean(selectedTopic));
+  const term = $derived(canSearch ? query.trim().toLocaleLowerCase() : "");
   const filtered = $derived.by(() => {
-    const term = query.trim().toLocaleLowerCase();
     return available.filter((point) =>
       (selectedTopic
-        ? point.status === "useful" && (point.topic_id ?? "other") === selectedTopic
+        ? point.status === "curated" && (point.topic_id ?? "other") === selectedTopic
         : selected.id === "all" || point.status === selected.id) &&
-      (!term || [point.content, point.source_title, point.source_subtitle, point.source_creator]
-        .some((text) => text?.toLocaleLowerCase().includes(term))),
+      (!term || (point.status === "curated" && [point.content, point.source_title, point.source_subtitle, point.source_creator]
+        .some((text) => text?.toLocaleLowerCase().includes(term)))),
     );
   });
 
   function selectNavigation(id: string) {
     selection = id;
+    if (id === "pending" || id === "uncurated") query = "";
     listViewport?.scrollTo({ top: 0 });
   }
 
@@ -152,27 +154,31 @@
             <Button variant="outline" size="sm" disabled={busy} onclick={onReview}>
               <Layers data-icon="inline-start" aria-hidden="true" />
               认知回顾
-              {#if counts.inbox}
-                <span class="text-xs tabular-nums text-muted-foreground">{counts.inbox}</span>
+              {#if counts.pending}
+                <span class="text-xs tabular-nums text-muted-foreground">{counts.pending}</span>
               {/if}
             </Button>
           </div>
         </div>
 
-        <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <InputGroup.Root class="w-full sm:max-w-80">
-            <InputGroup.Addon><Search aria-hidden="true" /></InputGroup.Addon>
-            <InputGroup.Input bind:value={query} aria-label="搜索知识卡片" placeholder="搜索知识卡片" oninput={() => listViewport?.scrollTo({ top: 0 })} />
-            {#if query}
-              <InputGroup.Addon align="inline-end">
-                <InputGroup.Button size="icon-xs" aria-label="清除搜索" onclick={clearSearch}><X aria-hidden="true" /></InputGroup.Button>
-              </InputGroup.Addon>
+        {#if canSearch || classificationProgress || classificationResult}
+          <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+            {#if canSearch}
+              <InputGroup.Root class="w-full sm:max-w-80">
+                <InputGroup.Addon><Search aria-hidden="true" /></InputGroup.Addon>
+                <InputGroup.Input bind:value={query} aria-label="搜索已沉淀卡片" placeholder="搜索已沉淀卡片" oninput={() => listViewport?.scrollTo({ top: 0 })} />
+                {#if query}
+                  <InputGroup.Addon align="inline-end">
+                    <InputGroup.Button size="icon-xs" aria-label="清除搜索" onclick={clearSearch}><X aria-hidden="true" /></InputGroup.Button>
+                  </InputGroup.Addon>
+                {/if}
+              </InputGroup.Root>
             {/if}
-          </InputGroup.Root>
-          {#if classificationProgress || classificationResult}
-            <p role="status" class="text-xs text-muted-foreground">{classificationProgress ?? classificationResult}</p>
-          {/if}
-        </div>
+            {#if classificationProgress || classificationResult}
+              <p role="status" class="text-xs text-muted-foreground">{classificationProgress ?? classificationResult}</p>
+            {/if}
+          </div>
+        {/if}
       </div>
     </header>
 
@@ -195,7 +201,7 @@
                       {#if selected.id === "all"}
                         <span class="shrink-0">{statusLabels[point.status]}</span>
                       {/if}
-                      {#if point.status === "useful" && !selectedTopic}
+                      {#if point.status === "curated" && !selectedTopic}
                         {@const topicName = topicNames.get(point.topic_id ?? "") ?? "其他"}
                         <span class="max-w-full truncate" title={topicName}>{topicName}</span>
                       {/if}
@@ -210,9 +216,9 @@
           <div class="flex flex-col items-center gap-3 py-24 text-center text-muted-foreground">
             <selected.icon class="size-7" aria-hidden="true" />
             <p class="text-sm">
-              {query.trim() ? "没有符合搜索条件的知识卡片" : available.length ? "此处暂无知识卡片" : "从资料中提取或手动添加的知识卡片将汇集在这里。"}
+              {term ? "没有符合搜索条件的知识卡片" : available.length ? "此处暂无知识卡片" : "从资料中提取或手动添加的知识卡片将汇集在这里。"}
             </p>
-            {#if query}
+            {#if term}
               <Button variant="outline" size="sm" onclick={clearSearch}>清除搜索</Button>
             {/if}
           </div>

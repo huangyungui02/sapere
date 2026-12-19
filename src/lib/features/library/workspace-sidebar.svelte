@@ -11,12 +11,12 @@
   import type { ThinkingWorkspace } from "#lib/features/thinking/thinking-workspace.svelte.js";
 
   let {
-    view, thinking, inboxCount, busy, inert = false, mobileOpen = $bindable(false),
+    view, thinking, pendingCount, busy, inert = false, mobileOpen = $bindable(false),
     onNavigate, onNewThought, onSelectThought, onSettings,
   }: {
     view: "library" | "knowledge" | "thinking";
     thinking: ThinkingWorkspace;
-    inboxCount: number;
+    pendingCount: number;
     busy: boolean;
     inert?: boolean;
     mobileOpen?: boolean;
@@ -115,8 +115,8 @@
       onclick={() => navigate("knowledge")}
     >
       <Brain data-icon="inline-start" aria-hidden="true" /> 知识库
-      {#if inboxCount}
-        <span class="ml-auto text-xs tabular-nums text-muted-foreground">{inboxCount}</span>
+      {#if pendingCount}
+        <span class="ml-auto text-xs tabular-nums text-muted-foreground">{pendingCount}</span>
       {/if}
     </Button>
   </nav>
