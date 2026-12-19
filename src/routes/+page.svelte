@@ -22,16 +22,15 @@
   import PointReview from "#lib/features/point-review/point-review.svelte";
   import SettingsDialog from "#lib/features/settings/settings-dialog.svelte";
   import YoutubeVideoDetail from "#lib/features/youtube/youtube-video.svelte";
-  import type { PointItem, PointRetention, PointStatus } from "#lib/types.js";
+  import type { PointItem, PointRetention } from "#lib/types.js";
 
   const workspace = new LibraryWorkspace();
   const thinking = new ThinkingWorkspace();
   let homeView = $state<"library" | "knowledge" | "thinking">("library");
   let initialPoint = $state.raw<PointItem | null>(null);
   let mobileOpen = $state(false);
-  let knowledgeFilter = $state<PointStatus | "all">("all");
+  let knowledgeSelection = $state("all");
   let knowledgeQuery = $state("");
-  let knowledgeTopic = $state("");
   const themeStorageKey = "sapere-theme";
 
   let pointMergeOpen = $state(false);
@@ -266,9 +265,8 @@
           <KnowledgeHome
             points={workspace.points}
             busy={workspace.busy}
-            bind:filter={knowledgeFilter}
+            bind:selection={knowledgeSelection}
             bind:query={knowledgeQuery}
-            bind:topicFilter={knowledgeTopic}
             topics={workspace.topics}
             classificationProgress={workspace.classificationProgress}
             classificationResult={workspace.classificationResult}
