@@ -6,7 +6,7 @@
 
   let {
     messages,
-    label = "要点对话",
+    label = "卡片对话",
     streaming,
     pendingUserMessage,
     streamingReply,

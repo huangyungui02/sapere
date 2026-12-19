@@ -89,14 +89,14 @@
       tabindex="-1"
       class="text-sm font-semibold focus:outline-none"
     >
-      合并 {pointIds.length} 条要点
+      合并 {pointIds.length} 条卡片
     </h3>
   </header>
 
   <div class="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain p-4 xl:p-8">
     {#if content !== null}
       <Textarea
-        aria-label="合并后的要点正文"
+        aria-label="合并后的卡片正文"
         class="field-sizing-fixed min-h-28 flex-1 resize-none px-4 py-3 text-base/7 sm:text-lg/8 md:text-lg/8"
         bind:value={content}
         disabled={progress !== null}

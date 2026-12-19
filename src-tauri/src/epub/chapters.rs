@@ -9,7 +9,7 @@ use xberg::{
 };
 
 use super::{
-    analysis::{ChapterAnalysis, ImportPlan},
+    analysis::ImportPlan,
     toc::{self, ARCHIVE_URL, TocBook},
 };
 
@@ -29,7 +29,7 @@ pub struct Chapter {
     pub number: u32,
     pub title: String,
     pub markdown: String,
-    pub analysis: Option<ChapterAnalysis>,
+    pub summary: Option<String>,
 }
 
 pub fn prepare(bytes: Vec<u8>, filename: &str) -> Result<TocBook, String> {
@@ -90,7 +90,7 @@ pub fn extract(
             number: chapters.len() as u32 + 1,
             title: section.title,
             markdown,
-            analysis: None,
+            summary: None,
         });
     }
     if chapters.is_empty() {

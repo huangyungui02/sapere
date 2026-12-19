@@ -3,11 +3,7 @@ use std::sync::Arc;
 use serde::Serialize;
 use surrealdb::types::{Datetime, RecordId, SurrealValue};
 
-use crate::podcast::{
-    EpisodeContext, ExtractProgress, TranscriptSegment,
-    analysis::{self, PodcastAnalysis},
-    format_transcript, transcribe, xiaoyuzhou,
-};
+use crate::podcast::{EpisodeContext, ExtractProgress, TranscriptSegment, transcribe, xiaoyuzhou};
 
 use super::{
     Library, PointRetention, database_error,
@@ -57,7 +53,6 @@ struct EpisodeRow {
     metadata: EpisodeMetadata,
     transcript: Option<Vec<TranscriptSegment>>,
     summary: Option<String>,
-    points: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -67,7 +62,7 @@ pub(crate) struct PodcastEpisode {
     show: PodcastMetadata,
     episodes: Vec<EpisodeListItem>,
     pub(crate) transcript: Option<Vec<TranscriptSegment>>,
-    pub(crate) analysis: Option<PodcastAnalysis>,
+    pub(crate) summary: Option<String>,
 }
 
 impl Library {
@@ -110,8 +105,7 @@ impl Library {
         let episode: Option<EpisodeRow> = self
             .db
             .query(
-                "SELECT *, <string> record::id(id) AS episode_id,
-                    (SELECT VALUE content FROM point WHERE source = $parent.id ORDER BY position) AS points
+                "SELECT *, <string> record::id(id) AS episode_id
                  FROM ONLY $episode;",
             )
             .bind(("episode", RecordId::new("episode", episode_id.to_owned())))
@@ -126,16 +120,12 @@ impl Library {
             .await?
             .ok_or("这期单集所属的节目已从书库删除。")?;
         let episodes = self.episodes(episode.metadata.podcast.clone()).await?;
-        let analysis = episode.summary.map(|summary| PodcastAnalysis {
-            summary,
-            points: episode.points,
-        });
         Ok(Some(PodcastEpisode {
             metadata: episode.metadata,
             show,
             episodes,
             transcript: episode.transcript,
-            analysis,
+            summary: episode.summary,
         }))
     }
 
@@ -236,7 +226,6 @@ impl Library {
     pub async fn extract_podcast(
         &self,
         episode_id: &str,
-        transcript_only: bool,
         report: Arc<dyn Fn(ExtractProgress) + Send + Sync>,
     ) -> Result<PodcastEpisode, String> {
         let _import = self.podcast_import.lock().await;
@@ -245,16 +234,13 @@ impl Library {
             .await?
             .ok_or("书库中没有这期播客。")?;
 
-        if (transcript_only
-            && podcast
-                .transcript
-                .as_ref()
-                .is_some_and(|items| !items.is_empty()))
-            || (!transcript_only && podcast.analysis.is_some())
+        if podcast
+            .transcript
+            .as_ref()
+            .is_some_and(|items| !items.is_empty())
         {
             return Ok(podcast);
         }
-
         let api_key = self.resolve_gemini_api_key().await?;
         let context = EpisodeContext {
             title: podcast.metadata.title.clone(),
@@ -267,41 +253,27 @@ impl Library {
             description: podcast.metadata.description.clone(),
         };
 
-        let segments = if let Some(existing) = podcast.transcript {
-            existing
-        } else {
-            let client = xiaoyuzhou::podcast_client()?;
-            let download_report = Arc::clone(&report);
-            let temp_audio = xiaoyuzhou::download_audio_to_temp(
-                &client,
-                &podcast.metadata.audio_url,
-                &podcast.metadata.audio_extension,
-                move |bytes, total| download_report(ExtractProgress::Downloading { bytes, total }),
-            )
-            .await?;
+        let client = xiaoyuzhou::podcast_client()?;
+        let download_report = Arc::clone(&report);
+        let temp_audio = xiaoyuzhou::download_audio_to_temp(
+            &client,
+            &podcast.metadata.audio_url,
+            &podcast.metadata.audio_extension,
+            move |bytes, total| download_report(ExtractProgress::Downloading { bytes, total }),
+        )
+        .await?;
 
-            let segments = transcribe::transcribe_audio_file(
-                temp_audio,
-                podcast.metadata.audio_extension.clone(),
-                &context,
-                api_key.clone(),
-                Arc::clone(&report),
-            )
-            .await?;
+        let segments = transcribe::transcribe_audio_file(
+            temp_audio,
+            podcast.metadata.audio_extension.clone(),
+            &context,
+            api_key.clone(),
+            Arc::clone(&report),
+        )
+        .await?;
 
-            self.save_podcast_transcript(episode_id, &segments).await?;
-            segments
-        };
-
-        if transcript_only {
-            return self.open_episode(episode_id).await;
-        }
-
-        report(ExtractProgress::Analyzing);
-        let transcript = format_transcript(&segments);
-        let analysis = analysis::analyze(api_key.clone(), &context, &transcript).await?;
-        self.save_podcast_analysis(episode_id, analysis, Some(api_key))
-            .await
+        self.save_podcast_transcript(episode_id, &segments).await?;
+        self.open_episode(episode_id).await
     }
 
     pub(super) async fn save_podcast_transcript(
@@ -312,7 +284,7 @@ impl Library {
         let _access = self.access.lock().await;
         let updated: Vec<RecordId> = self
             .db
-            .query("UPDATE $episode SET transcript = $transcript WHERE transcript = NONE RETURN VALUE id;")
+            .query("UPDATE $episode SET transcript = $transcript WHERE array::len(transcript ?? []) = 0 RETURN VALUE id;")
             .bind(("episode", RecordId::new("episode", episode_id.to_owned())))
             .bind(("transcript", segments.to_vec()))
             .await
@@ -322,24 +294,6 @@ impl Library {
             return Err("这期播客已从书库删除或已完成转录。".into());
         }
         Ok(())
-    }
-
-    pub(super) async fn save_podcast_analysis(
-        &self,
-        episode_id: &str,
-        analysis: PodcastAnalysis,
-        api_key: Option<String>,
-    ) -> Result<PodcastEpisode, String> {
-        self.save_source_analysis(
-            RecordId::new("episode", episode_id.to_owned()),
-            analysis.summary,
-            &analysis.points,
-            api_key,
-        )
-        .await?;
-        self.find_episode(episode_id)
-            .await?
-            .ok_or_else(|| "这期播客已从书库删除。".into())
     }
 
     pub async fn delete_episode(
@@ -435,7 +389,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn groups_episodes_and_persists_transcript_and_analysis() {
+    fn groups_episodes_and_persists_transcript_summary_and_points() {
         let runtime = crate::application_runtime().unwrap();
         runtime
             .block_on(runtime.spawn(async {
@@ -494,18 +448,18 @@ mod tests {
                 assert_eq!(initial.show.description.as_deref(), Some("节目简介"));
                 assert_eq!(initial.metadata.description.as_deref(), Some("单集简介"));
                 assert!(initial.transcript.is_none());
-                assert!(initial.analysis.is_none());
+                assert!(initial.summary.is_none());
 
-                let expected_analysis = PodcastAnalysis {
-                    points: vec!["要点一".into(), "要点二".into(), "要点三".into()],
-                    summary: "播客核心摘要。".into(),
-                };
+                let record = RecordId::new("episode", episode_id.to_owned());
+                let expected_points = vec!["要点一".into(), "要点二".into(), "要点三".into()];
+                let summary = "播客核心摘要。";
                 assert!(
                     library
-                        .save_podcast_analysis(episode_id, expected_analysis.clone(), None)
+                        .save_source_summary(record.clone(), summary)
                         .await
                         .is_err()
                 );
+                assert!(library.list_points().await.unwrap().is_empty());
 
                 let segments = vec![TranscriptSegment {
                     start_secs: 178,
@@ -520,17 +474,29 @@ mod tests {
                     after_transcript.transcript.as_deref(),
                     Some(segments.as_slice())
                 );
-                assert!(after_transcript.analysis.is_none());
+                assert!(after_transcript.summary.is_none());
 
-                let after_analysis = library
-                    .save_podcast_analysis(episode_id, expected_analysis.clone(), None)
+                assert!(library.list_points().await.unwrap().is_empty());
+                library
+                    .append_source_points(record.clone(), &expected_points, None)
                     .await
                     .unwrap();
-                assert_eq!(after_analysis.analysis, Some(expected_analysis.clone()));
-
+                assert!(
+                    library
+                        .open_episode(episode_id)
+                        .await
+                        .unwrap()
+                        .summary
+                        .is_none()
+                );
+                library
+                    .save_source_summary(record.clone(), summary)
+                    .await
+                    .unwrap();
                 let reopened = library.open_episode(episode_id).await.unwrap();
                 assert_eq!(reopened.transcript.as_deref(), Some(segments.as_slice()));
-                assert_eq!(reopened.analysis, Some(expected_analysis.clone()));
+                assert_eq!(reopened.summary.as_deref(), Some(summary));
+                assert_eq!(library.list_points().await.unwrap().len(), 3);
 
                 library
                     .delete_episode(episode_id, PointRetention::KeepAll)
@@ -551,15 +517,23 @@ mod tests {
                     .save_podcast_transcript(latest_id, &segments)
                     .await
                     .unwrap();
-                let empty_analysis = PodcastAnalysis {
-                    points: Vec::new(),
-                    summary: "只有摘要。".into(),
-                };
-                let analyzed = library
-                    .save_podcast_analysis(latest_id, empty_analysis.clone(), None)
+                library
+                    .save_source_summary(
+                        RecordId::new("episode", latest_id.to_owned()),
+                        "只有摘要。",
+                    )
                     .await
                     .unwrap();
-                assert_eq!(analyzed.analysis, Some(empty_analysis));
+                assert_eq!(
+                    library
+                        .open_episode(latest_id)
+                        .await
+                        .unwrap()
+                        .summary
+                        .as_deref(),
+                    Some("只有摘要。")
+                );
+                assert_eq!(library.list_points().await.unwrap().len(), 3);
 
                 library
                     .save_imported_episode(show, &initial.metadata)
@@ -570,7 +544,7 @@ mod tests {
                     .await
                     .unwrap();
                 library
-                    .save_podcast_analysis(episode_id, expected_analysis, None)
+                    .append_source_points(record, &expected_points, None)
                     .await
                     .unwrap();
 

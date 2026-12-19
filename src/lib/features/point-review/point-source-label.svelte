@@ -1,10 +1,10 @@
 <script lang="ts">
-  import { BookOpen, GitMerge, Podcast } from "@lucide/svelte";
+  import { BookOpen, GitMerge, Podcast, Video } from "@lucide/svelte";
   import type { PointItem } from "#lib/types.js";
 
   let { point }: { point: Pick<PointItem, "source_kind" | "source_title"> } = $props();
 
-  const icons = { book: BookOpen, podcast: Podcast, merged: GitMerge };
+  const icons = { book: BookOpen, podcast: Podcast, video: Video, merged: GitMerge };
   const Icon = $derived(icons[point.source_kind]);
 </script>
 

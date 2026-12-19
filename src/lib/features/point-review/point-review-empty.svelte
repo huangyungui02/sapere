@@ -20,22 +20,22 @@
     </span>
     <h2 class="text-lg font-semibold">
       {#if activeTab === "inbox"}
-        {hasPoints ? "待回顾已清空" : "还没有认知要点"}
+        {hasPoints ? "待回顾已清空" : "还没有知识卡片"}
       {:else if activeTab === "useful"}
-        还没有标记为有用的要点
+        还没有标记为有用的卡片
       {:else}
-        没有跳过的要点
+        没有跳过的卡片
       {/if}
     </h2>
     <p class="mt-1.5 text-sm text-muted-foreground">
       {#if activeTab === "inbox"}
         {hasPoints
-          ? "你已经处理完所有新提取的要点，可以切到其他标签继续整理。"
-          : "在书籍中提炼章节，或在播客中提取要点后，卡片会自动出现在这里。"}
+          ? "你已经处理完所有待回顾的卡片，可以切到其他标签继续整理。"
+          : "在资料的知识卡片页中使用 AI 提取或手动添加，卡片会出现在这里。"}
       {:else if activeTab === "useful"}
-        把有启发、值得继续消化或讨论的要点标记为「有用」，会集中放在这里。
+        把有启发、值得继续消化或讨论的卡片标记为「有用」，会集中放在这里。
       {:else}
-        已知或暂时用不上的要点会归档在这里。
+        已知或暂时用不上的卡片会归档在这里。
       {/if}
     </p>
   </div>

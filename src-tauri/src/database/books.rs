@@ -10,7 +10,7 @@ use sha2::{Digest, Sha256};
 use surrealdb::types::{RecordId, SurrealValue};
 
 use crate::epub::{
-    analysis::{self, ChapterAnalysis, ChapterSummary, ImportPlan},
+    analysis::ImportPlan,
     chapters::{self, Chapter},
 };
 
@@ -28,7 +28,6 @@ pub struct Book {
     pub(super) title: String,
     pub(super) authors: Vec<String>,
     cover: Option<String>,
-    summary: Option<String>,
 }
 
 #[derive(Clone, Serialize)]
@@ -59,29 +58,9 @@ pub struct BookPreview {
 #[derive(SurrealValue)]
 #[surreal(crate = "surrealdb::types")]
 struct ChapterRow {
-    id: RecordId,
     title: String,
     number: u32,
     markdown: String,
-    summary: Option<String>,
-    points: Vec<String>,
-}
-
-impl ChapterRow {
-    fn take_chapter_analysis(&mut self) -> Option<ChapterAnalysis> {
-        Some(ChapterAnalysis {
-            summary: self.summary.take()?,
-            points: std::mem::take(&mut self.points),
-        })
-    }
-}
-
-#[derive(PartialEq, SurrealValue)]
-#[surreal(crate = "surrealdb::types")]
-struct ChapterSummarySource {
-    id: RecordId,
-    number: u32,
-    title: String,
     summary: Option<String>,
 }
 
@@ -124,7 +103,7 @@ impl Library {
             return Err("请选择不超过 64 MB 的 EPUB 文件。".into());
         }
         let hash = format!("{:x}", Sha256::digest(&bytes));
-        let book_lock = self.analysis_lock(&hash, None).await;
+        let book_lock = self.book_import_lock(&hash).await;
         let _import = book_lock.lock().await;
         {
             let _access = self.access.lock().await;
@@ -161,14 +140,13 @@ impl Library {
             title: extracted.title,
             authors: extracted.authors,
             cover: extracted.cover,
-            summary: None,
         };
         if let Err(error) = self
             .db
             .query(
                 "BEGIN;
                  CREATE $record SET title = $book.title, authors = $book.authors,
-                     cover = $book.cover, summary = $book.summary RETURN NONE;
+                     cover = $book.cover RETURN NONE;
                  FOR $chapter IN $chapters {
                      CREATE chapter CONTENT {
                          book: $record,
@@ -195,80 +173,6 @@ impl Library {
         let _access = self.access.lock().await;
         let book = self.find(book_id).await?.ok_or("书库中没有这本书。")?;
         self.preview(book).await
-    }
-
-    pub async fn analyze_chapter(
-        &self,
-        book_id: &str,
-        number: u32,
-    ) -> Result<ChapterAnalysis, String> {
-        validate_id(book_id)?;
-        let chapter_lock = self.analysis_lock(book_id, Some(number)).await;
-        let _analysis = chapter_lock.lock().await;
-        let (book, mut chapter) = {
-            let _access = self.access.lock().await;
-            let book = self.find(book_id).await?.ok_or("书库中没有这本书。")?;
-            let chapter = self
-                .chapters(RecordId::new("book", book_id.to_owned()), Some(number))
-                .await?
-                .into_iter()
-                .next()
-                .ok_or("书库中没有这一章。")?;
-            (book, chapter)
-        };
-        if let Some(analysis) = chapter.take_chapter_analysis() {
-            return Ok(analysis);
-        }
-
-        let api_key = self.resolve_gemini_api_key().await?;
-        let analysis = analysis::analyze(
-            api_key.clone(),
-            &book.title,
-            &book.authors,
-            &chapter.title,
-            &chapter.markdown,
-        )
-        .await?;
-        self.save_source_analysis(
-            chapter.id,
-            analysis.summary.clone(),
-            &analysis.points,
-            Some(api_key),
-        )
-        .await?;
-        Ok(analysis)
-    }
-
-    pub async fn summarize_book(&self, book_id: &str) -> Result<String, String> {
-        validate_id(book_id)?;
-        let book_lock = self.analysis_lock(book_id, None).await;
-        let _analysis = book_lock.lock().await;
-        let (book, sources) = {
-            let _access = self.access.lock().await;
-            let book = self.find(book_id).await?.ok_or("书库中没有这本书。")?;
-            if let Some(summary) = book.summary {
-                return Ok(summary);
-            }
-            (book, self.summary_sources(book_id).await?)
-        };
-        let chapters = sources
-            .iter()
-            .map(|chapter| {
-                Some(ChapterSummary {
-                    title: &chapter.title,
-                    summary: chapter.summary.as_deref()?,
-                })
-            })
-            .collect::<Option<Vec<_>>>()
-            .ok_or("请先完成所有章节的提炼。")?;
-        if chapters.is_empty() {
-            return Err("这本书没有可用于生成简介的章节摘要。".into());
-        }
-
-        let api_key = self.resolve_gemini_api_key().await?;
-        let summary =
-            analysis::summarize_book(api_key, &book.title, &book.authors, &chapters).await?;
-        self.save_book_summary(book_id, &sources, summary).await
     }
 
     pub(crate) async fn delete(
@@ -306,11 +210,10 @@ impl Library {
         remove_directory(&self.books.join(book_id))
     }
 
-    async fn summary_sources(&self, book_id: &str) -> Result<Vec<ChapterSummarySource>, String> {
+    pub(super) async fn find(&self, book_id: &str) -> Result<Option<Book>, String> {
         self.db
             .query(
-                "SELECT id, number, title, summary
-                 FROM chapter WHERE book = $book ORDER BY number;",
+                "SELECT <string> record::id(id) AS book_id, title, authors, cover FROM ONLY $book;",
             )
             .bind(("book", RecordId::new("book", book_id.to_owned())))
             .await
@@ -318,53 +221,14 @@ impl Library {
             .map_err(database_error)
     }
 
-    async fn save_book_summary(
-        &self,
-        book_id: &str,
-        sources: &[ChapterSummarySource],
-        summary: String,
-    ) -> Result<String, String> {
-        let _access = self.access.lock().await;
-        if self.summary_sources(book_id).await? != sources {
-            return Err("生成简介期间，书籍章节已发生变化。".into());
-        }
-        let updated: Vec<String> = self
-            .db
-            .query("UPDATE $record SET summary = $summary RETURN VALUE summary;")
-            .bind(("record", RecordId::new("book", book_id.to_owned())))
-            .bind(("summary", summary))
-            .await
-            .and_then(|mut response| response.take(0))
-            .map_err(database_error)?;
-        updated
-            .into_iter()
-            .next()
-            .ok_or_else(|| "这本书已从书库删除。".into())
-    }
-
-    pub(super) async fn find(&self, book_id: &str) -> Result<Option<Book>, String> {
-        self.db
-            .query("SELECT <string> record::id(id) AS book_id, title, authors, cover, summary FROM ONLY $book;")
-            .bind(("book", RecordId::new("book", book_id.to_owned())))
-            .await
-            .and_then(|mut response| response.take(0))
-            .map_err(database_error)
-    }
-
-    async fn chapters(
-        &self,
-        book: RecordId,
-        number: Option<u32>,
-    ) -> Result<Vec<ChapterRow>, String> {
+    async fn chapters(&self, book: RecordId) -> Result<Vec<ChapterRow>, String> {
         self.db
             .query(
-                "SELECT id, title, number, markdown, summary,
-                    (SELECT VALUE content FROM point WHERE source = $parent.id ORDER BY position) AS points
-                 FROM chapter WHERE book = $book AND ($number = NONE OR number = $number)
+                "SELECT title, number, markdown, summary
+                 FROM chapter WHERE book = $book
                  ORDER BY number;",
             )
             .bind(("book", book))
-            .bind(("number", number))
             .await
             .and_then(|mut response| response.take(0))
             .map_err(database_error)
@@ -372,17 +236,14 @@ impl Library {
 
     async fn preview(&self, book: Book) -> Result<BookPreview, String> {
         let chapters = self
-            .chapters(RecordId::new("book", book.book_id.clone()), None)
+            .chapters(RecordId::new("book", book.book_id.clone()))
             .await?
             .into_iter()
-            .map(|mut chapter| {
-                let analysis = chapter.take_chapter_analysis();
-                Chapter {
-                    number: chapter.number,
-                    title: chapter.title,
-                    markdown: chapter.markdown,
-                    analysis,
-                }
+            .map(|chapter| Chapter {
+                number: chapter.number,
+                title: chapter.title,
+                markdown: chapter.markdown,
+                summary: chapter.summary,
             })
             .collect();
         Ok(BookPreview {
@@ -457,13 +318,7 @@ mod tests {
                     first
                         .chapters
                         .iter()
-                        .all(|chapter| chapter.analysis.is_none())
-                );
-
-                assert!(first.book.summary.is_none());
-                assert_eq!(
-                    library.summarize_book(&expected_id).await.unwrap_err(),
-                    "请先完成所有章节的提炼。"
+                        .all(|chapter| chapter.summary.is_none())
                 );
 
                 let ids: Vec<RecordId> = library
@@ -474,6 +329,7 @@ mod tests {
                     .unwrap()
                     .take(0)
                     .unwrap();
+                assert!(library.list_points().await.unwrap().is_empty());
                 for (id, points, summary) in [
                     (
                         ids[0].clone(),
@@ -483,24 +339,11 @@ mod tests {
                     (ids[1].clone(), vec![], "本章介绍练习的背景。"),
                 ] {
                     library
-                        .save_source_analysis(id, summary.into(), &points, None)
+                        .append_source_points(id.clone(), &points, None)
                         .await
                         .unwrap();
+                    library.save_source_summary(id, summary).await.unwrap();
                 }
-
-                let sources = library.summary_sources(&expected_id).await.unwrap();
-                assert_eq!(sources[0].id, ids[0]);
-                assert_eq!(
-                    sources[0].summary.as_deref(),
-                    Some("本章讨论练习和反馈之间的关系。")
-                );
-                assert_eq!(sources[1].id, ids[1]);
-                assert_eq!(sources[1].summary.as_deref(), Some("本章介绍练习的背景。"));
-                let summary = "全书讲的是如何通过练习和反馈学习。";
-                library
-                    .save_book_summary(&expected_id, &sources, summary.into())
-                    .await
-                    .unwrap();
 
                 let other = library
                     .import(toc_fixture(true), "other.epub".into(), offline)
@@ -513,21 +356,12 @@ mod tests {
 
                 let library = Library::open(directory.path(), false).await.unwrap();
                 let reopened = library.get(&expected_id).await.unwrap();
-                assert_eq!(reopened.book.summary.as_deref(), Some(summary));
-                assert_eq!(library.summarize_book(&expected_id).await.unwrap(), summary);
                 assert_eq!(reopened.chapters.len(), 2);
                 assert!(reopened.chapters[0].markdown.contains("assets/1.svg"));
                 assert!(reopened.directory.join("assets/1.svg").is_file());
-                let analysis = library.analyze_chapter(&expected_id, 1).await.unwrap();
-                assert_eq!(analysis.points, ["练完后马上核对结果。"]);
-                assert_eq!(analysis.summary, "本章讨论练习和反馈之间的关系。");
-                assert_eq!(
-                    reopened.chapters[0].analysis.as_ref().unwrap().summary,
-                    analysis.summary
-                );
-                let without_points = library.analyze_chapter(&expected_id, 2).await.unwrap();
-                assert!(without_points.points.is_empty());
-                assert_eq!(without_points.summary, "本章介绍练习的背景。");
+                assert_eq!(reopened.chapters[0].summary.as_deref(), Some("本章讨论练习和反馈之间的关系。"));
+                assert_eq!(reopened.chapters[1].summary.as_deref(), Some("本章介绍练习的背景。"));
+                assert_eq!(library.list_points().await.unwrap()[0].content, "练完后马上核对结果。");
 
                 library.delete(&expected_id, PointRetention::KeepAll).await.unwrap();
                 assert!(library.get(&expected_id).await.is_err());
@@ -537,17 +371,16 @@ mod tests {
                 assert!(retained[0].source_deleted);
                 assert!(
                     library
-                        .save_book_summary(&expected_id, &sources, summary.into())
+                        .save_source_summary(ids[0].clone(), "已经删除")
                         .await
                         .is_err()
                 );
                 assert!(!first.directory.exists());
                 assert!(
                     library
-                        .save_source_analysis(
+                        .append_source_points(
                             ids[0].clone(),
-                            analysis.summary,
-                            &analysis.points,
+                            &["已经删除".into()],
                             None
                         )
                         .await
@@ -576,9 +409,8 @@ mod tests {
                     .take(0)
                     .unwrap();
                 library
-                    .save_source_analysis(
+                    .append_source_points(
                         chapter.unwrap(),
-                        "重新提炼的摘要。".into(),
                         &["重新提炼的要点。".into(), "另一条新要点。".into()],
                         None,
                     )

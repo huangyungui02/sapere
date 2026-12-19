@@ -4,6 +4,7 @@
     FileText,
     GitMerge,
     Podcast,
+    Video,
     SkipForward,
     ThumbsUp,
     Trash2,
@@ -37,6 +38,8 @@
         <BookOpen aria-hidden="true" class="size-3.5 shrink-0" />
       {:else if point.source_kind === "podcast"}
         <Podcast aria-hidden="true" class="size-3.5 shrink-0" />
+      {:else if point.source_kind === "video"}
+        <Video aria-hidden="true" class="size-3.5 shrink-0" />
       {:else}
         <GitMerge aria-hidden="true" class="size-3.5 shrink-0" />
       {/if}

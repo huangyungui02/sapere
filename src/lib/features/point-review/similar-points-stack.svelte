@@ -22,7 +22,7 @@
   } = $props();
 </script>
 
-<div role="group" aria-label="相似要点">
+<div role="group" aria-label="相似卡片">
   {#if !expanded}
     <div
       id="similar-point-previews"
@@ -37,7 +37,7 @@
           style:margin-inline={`${(index + 1) * 0.5}rem`}
           aria-expanded={false}
           aria-controls="expanded-similar-points"
-          aria-label={`展开全部 ${cards.length} 条相似要点`}
+          aria-label={`展开全部 ${cards.length} 条相似卡片`}
           onclick={() => onToggle(true)}
         >
           <span class="min-w-0 flex-1 truncate text-sm font-normal">{point.content}</span>
@@ -67,13 +67,13 @@
           variant="ghost"
           size="sm"
           class="w-full justify-between px-2 text-foreground/80"
-          aria-label={`收起相似要点（${cards.length} 条）`}
+          aria-label={`收起相似卡片（${cards.length} 条）`}
           aria-expanded={true}
           aria-controls="expanded-similar-points"
           onclick={() => onToggle(false)}
         >
           <span class="flex items-baseline gap-2 font-medium">
-            相似要点
+            相似卡片
             <span class="text-xs tabular-nums text-muted-foreground">{cards.length}</span>
           </span>
           <ChevronUp aria-hidden="true" class="text-muted-foreground" />

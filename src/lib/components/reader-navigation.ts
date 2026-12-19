@@ -9,7 +9,6 @@ export type ReaderNavigation = {
   items: {
     id: string;
     title: string;
-    overview?: boolean;
     select: () => void;
     removal?: { label: string; request: () => void };
   }[];

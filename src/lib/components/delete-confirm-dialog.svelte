@@ -39,18 +39,14 @@
         {:else if target}
           删除「{target.title}」及已导入的单集和转录。
         {/if}
-        {#if target?.kind !== "youtube"}要保留哪些已提取的认知要点？{/if}
+        要保留哪些知识卡片？
       </Dialog.Description>
     </Dialog.Header>
     <Dialog.Footer class="grid grid-cols-2 sm:flex">
       <Button type="button" variant="outline" disabled={busy} onclick={() => (target = null)}>
         取消
       </Button>
-      {#if target?.kind === "youtube"}
-        <Button type="button" variant="destructive" disabled={busy} onclick={() => target && onConfirm(target, "delete_all")}>
-          删除视频
-        </Button>
-      {:else if target}
+      {#if target}
         <Button type="button" variant="outline" disabled={busy} onclick={() => target && onConfirm(target, "keep_all")}>
           保留所有
         </Button>

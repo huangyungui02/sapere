@@ -5,7 +5,12 @@ use crate::{
     youtube::{self, YoutubeVideo},
 };
 
-use super::{Library, database_error, write_transaction};
+use super::{
+    Library, PointRetention, database_error,
+    points::DETACH_POINT_SOURCES,
+    topics::{TOPIC_GUARD, TOPIC_WRITE},
+    write_transaction,
+};
 
 #[derive(SurrealValue)]
 #[surreal(crate = "surrealdb::types")]
@@ -45,7 +50,7 @@ impl Library {
             .query(
                 "SELECT <string> record::id(id) AS video_id, title, channel.name AS channel,
                     <string> record::id(channel) AS channel_id,
-                    channel.avatar_url AS channel_avatar_url, description, transcript
+                    channel.avatar_url AS channel_avatar_url, description, transcript, summary
                  FROM ONLY $video;",
             )
             .bind(("video", video))
@@ -131,7 +136,7 @@ impl Library {
                 "UPDATE ONLY $video SET transcript = $transcript
                  RETURN <string> record::id(id) AS video_id, title, channel.name AS channel,
                     <string> record::id(channel) AS channel_id,
-                    channel.avatar_url AS channel_avatar_url, description, transcript;",
+                    channel.avatar_url AS channel_avatar_url, description, transcript, summary;",
             )
             .bind(("video", record(video_id)?))
             .bind(("transcript", transcript))
@@ -141,15 +146,38 @@ impl Library {
             .ok_or_else(|| "资料库中没有这个 YouTube 视频。".into())
     }
 
-    pub(crate) async fn delete_youtube_video(&self, video_id: &str) -> Result<(), String> {
+    pub(crate) async fn delete_youtube_video(
+        &self,
+        video_id: &str,
+        point_retention: PointRetention,
+    ) -> Result<(), String> {
         let _import = self.youtube_import.lock().await;
-        self.db
-            .query("DELETE $video RETURN NONE;")
-            .bind(("video", record(video_id)?))
-            .await
-            .and_then(|response| response.check())
-            .map_err(database_error)?;
-        Ok(())
+        let _access = self.access.lock().await;
+        let video = record(video_id)?;
+        let mutation = self
+            .source_topic_deletion(
+                "SELECT VALUE id FROM $source_record",
+                video.clone(),
+                point_retention,
+            )
+            .await?;
+        let delete_points = point_retention.delete_statement();
+        write_transaction(|| {
+            self.db
+                .query(format!(
+                    "BEGIN; {TOPIC_GUARD}
+                 LET $sources = [$video];
+                 {delete_points}
+                 {DETACH_POINT_SOURCES}
+                 DELETE $video RETURN NONE;
+                 {TOPIC_WRITE} COMMIT;"
+                ))
+                .bind(("video", video.clone()))
+                .bind(("topic_revision", mutation.revision))
+                .bind(("topic_updates", mutation.updates()))
+                .bind(("topic_changed", mutation.dirty))
+        })
+        .await
     }
 }
 
@@ -158,7 +186,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn groups_imports_and_saves_video_transcripts() {
+    fn groups_imports_and_saves_video_annotations() {
         let runtime = crate::application_runtime().unwrap();
         runtime.block_on(async {
             let directory = tempfile::tempdir().unwrap();
@@ -188,6 +216,7 @@ mod tests {
                             channel_avatar_url: None,
                             description: "简介".into(),
                             transcript: None,
+                            summary: None,
                         },
                     )
                     .await
@@ -205,6 +234,13 @@ mod tests {
             assert!(imported.transcript.is_none());
             assert_eq!(imported.channel_id, channel_id);
 
+            assert!(imported.summary.is_none());
+            let source = record(id).unwrap();
+            assert!(library.save_source_summary(source.clone(), "缺少文字稿").await.is_err());
+            assert!(library.list_points().await.unwrap().is_empty());
+            library.append_source_points(source.clone(), &["手动卡片".into()], None).await.unwrap();
+            assert!(library.open_youtube_video(id).await.unwrap().summary.is_none());
+
             let saved = library
                 .save_youtube_transcript(id, Vec::new())
                 .await
@@ -221,6 +257,18 @@ mod tests {
             assert_eq!(updated.channel_id, channel_id);
             let reopened = library.import_youtube_video(&url).await.unwrap();
             assert_eq!(reopened.transcript, Some(segments));
+            assert!(reopened.summary.is_none());
+            library.save_source_summary(source.clone(), "视频摘要。").await.unwrap();
+            assert_eq!(library.open_youtube_video(id).await.unwrap().summary.as_deref(), Some("视频摘要。"));
+            assert_eq!(library.list_points().await.unwrap().len(), 1);
+            library.append_source_points(source.clone(), &["手动卡片".into(), "AI 卡片".into()], None).await.unwrap();
+            let cards = library.list_points().await.unwrap();
+            assert_eq!(cards.len(), 2);
+            assert!(cards.iter().all(|card| card.source_kind == "video" && card.source_id == id && card.source_title == "频道"));
+            assert_eq!(cards[0].content, "手动卡片");
+            assert_eq!(cards[1].content, "AI 卡片");
+            let card_source = library.get_point_source(&cards[0].point_id).await.unwrap();
+            assert!(matches!(card_source, super::super::PointSource::Video { transcript, .. } if transcript.len() == 1));
             assert_eq!(library.list_youtube_videos().await.unwrap().len(), 2);
             assert!(
                 library.list_youtube_videos().await.unwrap()[0]
@@ -254,7 +302,13 @@ mod tests {
                     .iter()
                     .all(|video| { video.channel_avatar_url.as_deref() == Some(avatar) })
             );
-            library.delete_youtube_video(id).await.unwrap();
+            library
+                .delete_youtube_video(id, PointRetention::KeepAll)
+                .await
+                .unwrap();
+            let retained = library.list_points().await.unwrap();
+            assert_eq!(retained.len(), 2);
+            assert!(retained.iter().all(|card| card.source_deleted && card.source_kind == "video" && card.source_id == id));
             assert!(
                 library
                     .save_youtube_transcript(id, Vec::new())

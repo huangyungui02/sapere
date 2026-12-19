@@ -3,7 +3,8 @@ import type { DeleteTarget } from "#lib/components/delete-confirm-dialog.svelte"
 import type {
   Book,
   BookPreview,
-  ChapterAnalysis,
+  ContentChatSource,
+  ReaderAnnotations,
   ClassificationResult,
   GeminiModelInfo,
   PodcastExtractProgress,
@@ -16,10 +17,6 @@ import type {
   Topic,
   YoutubeVideo,
 } from "#lib/types.js";
-
-function hasChapterSummaries(book: BookPreview) {
-  return book.chapters.some((item) => item.analysis?.summary);
-}
 
 export class LibraryWorkspace {
   books = $state.raw<Book[]>([]);
@@ -37,7 +34,7 @@ export class LibraryWorkspace {
   podcast = $state.raw<PodcastItem | null>(null);
   video = $state.raw<YoutubeVideo | null>(null);
   reviewMode = $state(false);
-  selectedChapter = $state<number | null>(null);
+  selectedChapter = $state(0);
   pending = $state<string | null>(null);
   notice = $state("");
   private youtubeAvatarLookups = new Set<string>();
@@ -213,8 +210,8 @@ export class LibraryWorkspace {
     });
   }
 
-  async extractPodcast(episode: PodcastItem, transcriptOnly = false) {
-    await this.run(transcriptOnly ? "正在准备提取文字稿…" : "正在准备提取要点…", async () => {
+  async extractPodcast(episode: PodcastItem) {
+    await this.run("正在准备提取文字稿…", async () => {
       const progress = new Channel<PodcastExtractProgress>((update) => {
         if (update.stage === "downloading") {
           const downloaded = (update.bytes / 1_000_000).toFixed(1);
@@ -226,18 +223,14 @@ export class LibraryWorkspace {
           this.pending = `正在切分音频（已切分 ${update.chunks} 段）…`;
         } else if (update.stage === "transcribing") {
           this.pending = `正在转录播客（已完成 ${update.completed}/${update.total} 段）…`;
-        } else {
-          this.pending = "正在提取要点与摘要…";
         }
       });
       try {
         const updated = await invoke<PodcastItem>("extract_podcast", {
           episodeId: episode.episode_id,
           progress,
-          transcriptOnly,
         });
         this.showPodcast(updated);
-        if (!transcriptOnly) await this.refreshPoints();
       } catch (error) {
         const refreshed = await invoke<PodcastItem>("open_episode", {
           episodeId: episode.episode_id,
@@ -253,7 +246,7 @@ export class LibraryWorkspace {
     this.preview = null;
     this.podcast = null;
     this.video = null;
-    this.selectedChapter = null;
+    this.selectedChapter = 0;
   }
 
   showPodcast(episode: PodcastItem) {
@@ -261,7 +254,7 @@ export class LibraryWorkspace {
     this.podcast = episode;
     this.video = null;
     this.preview = null;
-    this.selectedChapter = null;
+    this.selectedChapter = 0;
   }
 
   openReview() {
@@ -273,7 +266,7 @@ export class LibraryWorkspace {
     }
   }
 
-  selectChapter(index: number | null) {
+  selectChapter(index: number) {
     this.reviewMode = false;
     this.selectedChapter = index;
   }
@@ -283,8 +276,7 @@ export class LibraryWorkspace {
     this.podcast = null;
     this.video = null;
     this.preview = book;
-    this.selectedChapter =
-      book.summary || book.chapters.some((item) => item.analysis?.points.length) ? null : 0;
+    this.selectedChapter = 0;
   }
 
   async openBook(bookId: string) {
@@ -314,18 +306,15 @@ export class LibraryWorkspace {
   }
 
   handlePointUpdated(updated: PointItem) {
-    const previous = this.points.find((point) => point.point_id === updated.point_id);
     this.points = this.points.map((point) =>
       point.point_id === updated.point_id ? { ...updated, topic_id: point.topic_id ?? updated.topic_id } : point,
     );
-    if (previous?.content !== updated.content) this.syncReaderPoints(updated);
     this.refreshChangedPoints();
   }
 
   handlePointsChanged({ deleted_ids, updated }: PointChanges) {
     const deletedIds = new Set(deleted_ids);
     const updates = new Map(updated.map((point) => [point.point_id, point]));
-    const deleted = this.points.filter((point) => deletedIds.has(point.point_id));
     const retained = this.points.flatMap((point) => {
       if (deletedIds.has(point.point_id)) return [];
       const update = updates.get(point.point_id);
@@ -333,7 +322,6 @@ export class LibraryWorkspace {
       return [update ? { ...update, topic_id: point.topic_id ?? update.topic_id } : point];
     });
     this.points = [...updates.values(), ...retained];
-    for (const point of deleted) this.syncReaderPoints(point);
     this.refreshChangedPoints();
   }
 
@@ -347,9 +335,9 @@ export class LibraryWorkspace {
       });
     } else if (target.kind === "youtube") {
       await this.run("正在删除 YouTube 视频…", async () => {
-        await invoke("delete_youtube_video", { videoId: target.id });
+        await invoke("delete_youtube_video", { videoId: target.id, pointRetention });
         if (this.video?.video_id === target.id) this.goHome();
-        await this.refreshVideos();
+        await Promise.all([this.refreshVideos(), this.refreshPoints()]);
       });
     } else if (target.kind === "podcast") {
       await this.run("正在删除播客节目…", async () => {
@@ -380,87 +368,59 @@ export class LibraryWorkspace {
     }
   }
 
-  async analyzeChapters(book: BookPreview) {
-    const chapters = book.chapters.filter((item) => !item.analysis);
-    await this.run(chapters.length ? "正在提炼章节…" : "正在生成简介…", async () => {
-      this.selectedChapter = null;
-      const failures: string[] = [];
-      let currentBook = book;
-      let completed = book.chapters.length - chapters.length;
-      const progress = () => `正在提炼章节（已完成 ${completed}/${book.chapters.length}）…`;
-      if (chapters.length) this.pending = progress();
+  readerAnnotations = $derived.by<ReaderAnnotations>(() => {
+    const chapter = this.preview?.chapters[this.selectedChapter];
+    const source: ContentChatSource | undefined = this.preview && chapter
+      ? { kind: "chapter", book_id: this.preview.book_id, number: chapter.number }
+      : this.podcast ? { kind: "podcast", episode_id: this.podcast.episode_id }
+      : this.video ? { kind: "video", video_id: this.video.video_id } : undefined;
+    const points = this.points.filter((point) => !point.source_deleted && (
+      source?.kind === "chapter" ? point.source_kind === "book" && point.source_id === source.book_id && point.chapter_number === source.number
+        : source?.kind === "podcast" ? point.source_kind === "podcast" && point.source_id === source.episode_id
+          : source?.kind === "video" && point.source_kind === "video" && point.source_id === source.video_id
+    )).sort((a, b) => a.position - b.position);
 
-      await Promise.all(
-        chapters.map(async (item) => {
-          try {
-            const analysis = await invoke<ChapterAnalysis>("analyze_chapter", {
-              bookId: book.book_id,
-              number: item.number,
-            });
-            currentBook = {
-              ...currentBook,
-              chapters: currentBook.chapters.map((entry) =>
-                entry.number === item.number ? { ...entry, analysis } : entry,
-              ),
-            };
-            this.preview = currentBook;
-            completed += 1;
-            this.pending = progress();
-          } catch (error) {
-            const detail = error instanceof Error ? error.message : String(error);
-            failures.push(`「${item.title}」提炼失败。${detail}`);
-            this.notice = failures.join("\n");
-          }
-        }),
-      );
+    return {
+      summary: chapter?.summary ?? this.podcast?.summary ?? this.video?.summary ?? null,
+      points,
+      busy: this.busy,
+      onGenerateSummary: () => source ? this.generateSummary(source) : Promise.resolve(false),
+      onExtractPoints: () => source ? this.run("正在 AI 提取知识卡片…", async () => {
+        await invoke("extract_points", { source });
+        await this.refreshPoints();
+      }) : Promise.resolve(false),
+      onAddPoint: (content) => source ? this.run("正在保存知识卡片…", async () => {
+        await invoke("add_point", { source, content });
+        await this.refreshPoints();
+      }) : Promise.resolve(false),
+      onSetPointStatus: (pointId, status) => this.run("正在更新知识卡片…", async () => {
+        const updated = await invoke<PointItem>("update_point_status", { pointId, status });
+        this.handlePointUpdated(updated);
+        await this.refreshPoints();
+      }),
+      onDeletePoint: (pointId) => this.run("正在删除知识卡片…", async () => {
+        await invoke("delete_point", { pointId });
+        this.handlePointsChanged({ deleted_ids: [pointId], updated: [] });
+        await this.refreshPoints();
+      }),
+    };
+  });
 
-      await this.refreshPoints().catch(() => {});
-
-      if (failures.length || currentBook.summary || !hasChapterSummaries(currentBook)) return;
-      this.pending = "正在生成简介…";
-      try {
-        const summary = await invoke<string>("summarize_book", { bookId: book.book_id });
-        this.preview = { ...currentBook, summary };
-      } catch (error) {
-        const detail = error instanceof Error ? error.message : String(error);
-        this.notice = `简介生成失败。${detail}`;
+  private async generateSummary(source: ContentChatSource) {
+    return this.run("正在生成摘要…", async () => {
+      const summary = await invoke<string>("generate_summary", { source });
+      if (source.kind === "chapter" && this.preview?.book_id === source.book_id) {
+        this.preview = {
+          ...this.preview,
+          chapters: this.preview.chapters.map((chapter) =>
+            chapter.number === source.number ? { ...chapter, summary } : chapter),
+        };
+      } else if (source.kind === "podcast" && this.podcast?.episode_id === source.episode_id) {
+        this.podcast = { ...this.podcast, summary };
+      } else if (source.kind === "video" && this.video?.video_id === source.video_id) {
+        this.video = { ...this.video, summary };
       }
     });
-  }
-
-  private syncReaderPoints(source: PointItem) {
-    if (source.source_deleted) return;
-    const sourcePoints = () =>
-      this.points
-        .filter(
-          (point) =>
-            !point.source_deleted &&
-            point.source_kind === source.source_kind &&
-            point.source_id === source.source_id &&
-            point.chapter_number === source.chapter_number,
-        )
-        .sort((a, b) => a.position - b.position)
-        .map((point) => point.content);
-
-    if (source.source_kind === "book" && this.preview?.book_id === source.source_id) {
-      this.preview = {
-        ...this.preview,
-        chapters: this.preview.chapters.map((chapter) =>
-          chapter.number === source.chapter_number && chapter.analysis
-            ? { ...chapter, analysis: { ...chapter.analysis, points: sourcePoints() } }
-            : chapter,
-        ),
-      };
-    } else if (
-      source.source_kind === "podcast" &&
-      this.podcast?.episode_id === source.source_id &&
-      this.podcast.analysis
-    ) {
-      this.podcast = {
-        ...this.podcast,
-        analysis: { ...this.podcast.analysis, points: sourcePoints() },
-      };
-    }
   }
 
   private async run(message: string, action: () => Promise<void>) {

@@ -122,7 +122,7 @@ impl TopicMutation {
             .topics
             .iter_mut()
             .find(|t| &t.id == topic)
-            .ok_or("找不到认知要点所属的主题。")?;
+            .ok_or("找不到知识卡片所属的主题。")?;
         adjust_aggregate(aggregate, &unit, delta)?;
         self.changed.insert(topic.clone());
         Ok(())

@@ -402,7 +402,7 @@
                 {/if}
               {:catch}
                 {@render reviewCard(currentPoint)}
-                <p class="mt-2 px-2 text-xs text-muted-foreground">暂时无法读取相似要点。</p>
+                <p class="mt-2 px-2 text-xs text-muted-foreground">暂时无法读取相似卡片。</p>
               {/await}
             </div>
 

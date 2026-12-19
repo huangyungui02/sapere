@@ -24,11 +24,13 @@ pub(crate) enum ContentChatSource {
 
 #[derive(SurrealValue)]
 #[surreal(crate = "surrealdb::types")]
-struct ContentContext {
-    title: String,
-    parent_title: Option<String>,
-    markdown: Option<String>,
-    transcript: Option<Vec<TranscriptSegment>>,
+pub(super) struct ContentContext {
+    pub(super) title: String,
+    pub(super) parent_title: Option<String>,
+    pub(super) summary: Option<String>,
+    pub(super) creator: Option<String>,
+    pub(super) markdown: Option<String>,
+    pub(super) transcript: Option<Vec<TranscriptSegment>>,
     chat_messages: Option<Vec<PointMessage>>,
 }
 
@@ -140,7 +142,10 @@ impl Library {
         Ok(messages)
     }
 
-    async fn content_chat_record(&self, source: &ContentChatSource) -> Result<RecordId, String> {
+    pub(super) async fn content_chat_record(
+        &self,
+        source: &ContentChatSource,
+    ) -> Result<RecordId, String> {
         match source {
             ContentChatSource::Chapter { book_id, number } => {
                 let ids: Vec<RecordId> = self.db
@@ -164,20 +169,20 @@ impl Library {
         }
     }
 
-    async fn load_content_context(
+    pub(super) async fn load_content_context(
         &self,
         source: &ContentChatSource,
         record: RecordId,
     ) -> Result<ContentContext, String> {
         let query = match source {
             ContentChatSource::Chapter { .. } => {
-                "SELECT title, book.title AS parent_title, markdown, chat_messages FROM ONLY $record;"
+                "SELECT title, book.title AS parent_title, array::join(book.authors ?? [], '、') AS creator, summary, markdown, chat_messages FROM ONLY $record;"
             }
             ContentChatSource::Podcast { .. } => {
-                "SELECT title, podcast.title AS parent_title, transcript, chat_messages FROM ONLY $record;"
+                "SELECT title, podcast.title AS parent_title, author ?? podcast.author AS creator, summary, transcript, chat_messages FROM ONLY $record;"
             }
             ContentChatSource::Video { .. } => {
-                "SELECT title, channel.name AS parent_title, transcript, chat_messages FROM ONLY $record;"
+                "SELECT title, channel.name AS parent_title, channel.name AS creator, summary, transcript, chat_messages FROM ONLY $record;"
             }
         };
         let context: Option<ContentContext> = self

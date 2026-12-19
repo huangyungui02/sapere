@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ArrowLeft, Settings, Sparkles, Trash2 } from "@lucide/svelte";
+  import { ArrowLeft, Settings, Trash2 } from "@lucide/svelte";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as ContextMenu from "#lib/components/ui/context-menu/index.js";
   import type { SettingsView } from "#lib/types.js";
@@ -87,7 +87,6 @@
                 title={item.title}
                 onclick={item.select}
               >
-                {#if item.overview}<Sparkles data-icon="inline-start" aria-hidden="true" />{/if}
                 <span class="line-clamp-2 wrap-anywhere">{item.title}</span>
               </Button>
             {/snippet}

@@ -41,7 +41,7 @@
       <h3 id="point-source-title" class="truncate text-sm font-semibold">
         {#if source?.kind === "book_chapter"}
           {source.chapter_title}
-        {:else if source?.kind === "podcast"}
+        {:else if (source?.kind === "podcast" || source?.kind === "video")}
           {source.title}
         {:else}
           来源
@@ -72,7 +72,7 @@
           {@html renderedHtml}
         </article>
       </div>
-    {:else if source?.kind === "podcast"}
+    {:else if (source?.kind === "podcast" || source?.kind === "video")}
       {#if source.transcript.length}
         <ol class="mx-auto flex max-w-3xl flex-col gap-4 px-5 py-6 sm:px-8 sm:py-7">
           {#each source.transcript as segment, index (`${index}:${segment.start_secs}`)}
@@ -87,7 +87,7 @@
           {/each}
         </ol>
       {:else}
-        <p class="p-6 text-sm text-muted-foreground">这期播客没有可用的转录文本。</p>
+        <p class="p-6 text-sm text-muted-foreground">这项资料没有可用的文字稿。</p>
       {/if}
     {:else if source?.kind === "merged"}
       {#if mergedSources.length}

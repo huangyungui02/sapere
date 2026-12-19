@@ -1,12 +1,13 @@
 <script lang="ts">
   import { Play } from "@lucide/svelte";
   import ReaderLayout from "#lib/components/reader-layout.svelte";
-  import type { GeminiModelInfo, YoutubeVideo } from "#lib/types.js";
+  import type { GeminiModelInfo, YoutubeVideo, ReaderAnnotations } from "#lib/types.js";
 
-  let { video, models, busy, onPlay, onExtractTranscript }: {
+  let { video, models, busy, annotations, onPlay, onExtractTranscript }: {
     video: YoutubeVideo;
     models: GeminiModelInfo[];
     busy: boolean;
+    annotations: ReaderAnnotations;
     onPlay: (videoId: string) => Promise<string | null>;
     onExtractTranscript: (videoId: string) => void;
   } = $props();
@@ -19,6 +20,7 @@
   title={video.title}
   source={{ kind: "video", video_id: video.video_id }}
   {models}
+  {annotations}
   media={{
     segments: video.transcript,
     busy,

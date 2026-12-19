@@ -1,4 +1,3 @@
-pub(crate) mod analysis;
 pub(crate) mod transcribe;
 pub(crate) mod xiaoyuzhou;
 
@@ -11,7 +10,6 @@ pub(crate) enum ExtractProgress {
     Downloading { bytes: u64, total: Option<u64> },
     Splitting { chunks: usize },
     Transcribing { completed: usize, total: usize },
-    Analyzing,
 }
 
 #[derive(Clone)]

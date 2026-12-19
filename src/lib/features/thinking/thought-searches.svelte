@@ -35,7 +35,7 @@
         <span class="flex-1"></span>
       {/if}
       {#if search.result?.kind === "matches"}
-        <span class="shrink-0 text-xs tabular-nums">{search.result.points.length} 条要点</span>
+        <span class="shrink-0 text-xs tabular-nums">{search.result.points.length} 条卡片</span>
       {:else if search.result?.kind === "error"}
         <span class="shrink-0 text-xs text-destructive">查询失败</span>
       {/if}
@@ -45,7 +45,7 @@
     <div class="flex flex-col gap-2 border-t px-3 py-3">
       {#if search.result?.kind === "matches"}
         {#if search.result.points.length === 0}
-          <p class="text-muted-foreground">未找到相关认知要点。</p>
+          <p class="text-muted-foreground">未找到相关知识卡片。</p>
         {:else}
           <ul class="flex flex-col divide-y divide-border">
             {#each search.result.points as point (point.point_id)}

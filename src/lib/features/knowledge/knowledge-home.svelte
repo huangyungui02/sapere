@@ -24,7 +24,7 @@
     inbox: "待回顾", useful: "有用", skipped: "跳过",
   };
   const filters = [
-    { id: "all", label: "全部要点", icon: Layers },
+    { id: "all", label: "全部卡片", icon: Layers },
     { id: "inbox", label: "待回顾", icon: Inbox },
     { id: "useful", label: "有用", icon: CheckCircle2 },
     { id: "skipped", label: "跳过", icon: Archive },
@@ -138,7 +138,7 @@
                 </Select.Content>
               </Select.Root>
             </h1>
-            <p class="mt-1 text-xs tabular-nums text-muted-foreground">{filtered.length} 条认知要点</p>
+            <p class="mt-1 text-xs tabular-nums text-muted-foreground">{filtered.length} 条知识卡片</p>
           </div>
           <div class="flex flex-wrap items-center gap-2">
             <Button variant="outline" size="sm" disabled={busy || classificationProgress !== null} onclick={onClassify}>
@@ -162,7 +162,7 @@
         <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
           <InputGroup.Root class="w-full sm:max-w-80">
             <InputGroup.Addon><Search aria-hidden="true" /></InputGroup.Addon>
-            <InputGroup.Input bind:value={query} aria-label="搜索认知要点" placeholder="搜索认知要点" oninput={() => listViewport?.scrollTo({ top: 0 })} />
+            <InputGroup.Input bind:value={query} aria-label="搜索知识卡片" placeholder="搜索知识卡片" oninput={() => listViewport?.scrollTo({ top: 0 })} />
             {#if query}
               <InputGroup.Addon align="inline-end">
                 <InputGroup.Button size="icon-xs" aria-label="清除搜索" onclick={clearSearch}><X aria-hidden="true" /></InputGroup.Button>
@@ -210,7 +210,7 @@
           <div class="flex flex-col items-center gap-3 py-24 text-center text-muted-foreground">
             <selected.icon class="size-7" aria-hidden="true" />
             <p class="text-sm">
-              {query.trim() ? "没有符合搜索条件的认知要点" : available.length ? "此处暂无认知要点" : "从资料中提炼的认知要点将汇集在这里。"}
+              {query.trim() ? "没有符合搜索条件的知识卡片" : available.length ? "此处暂无知识卡片" : "从资料中提取或手动添加的知识卡片将汇集在这里。"}
             </p>
             {#if query}
               <Button variant="outline" size="sm" onclick={clearSearch}>清除搜索</Button>

@@ -1,13 +1,8 @@
-export type ChapterAnalysis = {
-  points: string[];
-  summary: string;
-};
-
 export type Chapter = {
   number: number;
   title: string;
   markdown: string;
-  analysis: ChapterAnalysis | null;
+  summary: string | null;
 };
 
 export type Book = {
@@ -20,12 +15,6 @@ export type Book = {
 export type BookPreview = Omit<Book, "cover_path"> & {
   directory: string;
   chapters: Chapter[];
-  summary: string | null;
-};
-
-export type PodcastAnalysis = {
-  points: string[];
-  summary: string;
 };
 
 export type TranscriptSegment = {
@@ -55,14 +44,13 @@ export type PodcastItem = EpisodeListItem & {
   show: PodcastMetadata;
   episodes: EpisodeListItem[];
   transcript: TranscriptSegment[] | null;
-  analysis: PodcastAnalysis | null;
+  summary: string | null;
 };
 
 export type PodcastExtractProgress =
   | { stage: "downloading"; bytes: number; total: number | null }
   | { stage: "splitting"; chunks: number }
-  | { stage: "transcribing"; completed: number; total: number }
-  | { stage: "analyzing" };
+  | { stage: "transcribing"; completed: number; total: number };
 
 export type SettingsView = {
   has_saved_gemini_api_key: boolean;
@@ -82,7 +70,7 @@ export type PointMessage = {
 
 export type PointItem = {
   point_id: string;
-  source_kind: "book" | "podcast" | "merged";
+  source_kind: "book" | "podcast" | "video" | "merged";
   source_id: string;
   source_deleted: boolean;
   chapter_number: number | null;
@@ -136,6 +124,13 @@ export type PointSource =
       markdown: string;
     }
   | {
+      kind: "video";
+      video_id: string;
+      title: string;
+      channel: string;
+      transcript: TranscriptSegment[];
+    }
+  | {
       kind: "podcast";
       episode_id: string;
       title: string;
@@ -187,6 +182,7 @@ export type YoutubeVideo = {
   channel_avatar_url: string | null;
   description: string;
   transcript: TranscriptSegment[] | null;
+  summary: string | null;
 };
 
 export type ContentChatSource =
@@ -200,4 +196,15 @@ export type Thought = {
   messages: PointMessage[];
   searches: ThoughtSearch[][];
   updated_at: number;
+};
+
+export type ReaderAnnotations = {
+  summary: string | null;
+  points: PointItem[];
+  busy: boolean;
+  onGenerateSummary: () => Promise<boolean>;
+  onExtractPoints: () => Promise<boolean>;
+  onAddPoint: (content: string) => Promise<boolean>;
+  onSetPointStatus: (pointId: string, status: PointStatus) => Promise<boolean>;
+  onDeletePoint: (pointId: string) => Promise<boolean>;
 };

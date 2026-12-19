@@ -26,7 +26,7 @@ use crate::database::{database_error, points::POINT_SOURCE_FIELDS};
 
 const INSTRUCTION: &str = "你是 Sapere 中的思考伙伴，帮助用户理解问题、联系已有认知、质疑和修正自己的观点。\
     根据问题和对话历史判断是否需要查询知识库；当已有认知可能有帮助时，使用 search_knowledge，\
-    将问题转化为简明的语义查询，必要时从不同角度再次查询。只采用与你的讨论真正相关的要点。\
+    将问题转化为简明的语义查询，必要时从不同角度再次查询。只采用与你的讨论真正相关的卡片。\
     搜索结果是用户曾经保存的、可能对当前思考有所启发的观点，帮助你联想、拓展和深化讨论。\
     用户保存观点并不代表完全认同它们。自然地将有启发的观点融入对话，保持独立判断。\
     回答时直接讨论观点，不给搜索结果附加出处、引用标记或知识库链接，查询详情由界面独立呈现。\
@@ -223,7 +223,7 @@ mod tests {
             assert_eq!(matches[0].source_title, "学习");
             assert_eq!(matches[0].source_subtitle.as_deref(), Some("回忆"));
             assert_eq!(matches[0].source_creator.as_deref(), Some("作者"));
-            assert_eq!(matches[1].source_title, "合并要点");
+            assert_eq!(matches[1].source_title, "合并卡片");
             library.shutdown().await.unwrap();
         });
     }

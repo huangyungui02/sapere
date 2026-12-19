@@ -9,6 +9,7 @@ const MIGRATIONS: &[(i64, &str)] = &[
     (5, include_str!("005_simplify_fields.surql")),
     (6, include_str!("006_thoughts.surql")),
     (7, include_str!("007_topics.surql")),
+    (8, include_str!("008_video_points.surql")),
 ];
 
 pub(super) async fn run(db: &Surreal<Any>) -> Result<(), String> {
@@ -91,7 +92,7 @@ mod tests {
 
             for _ in 0..2 {
                 let library = Library::open(root.path(), false).await.unwrap();
-                assert_eq!(schema_version(&library.db).await.unwrap(), 7);
+                assert_eq!(schema_version(&library.db).await.unwrap(), 8);
                 let video = library.open_youtube_video("M7lc1UVf-VE").await.unwrap();
                 assert_eq!(video.channel, "频道");
                 assert_eq!(video.channel_id, "example");
@@ -119,13 +120,13 @@ mod tests {
         crate::application_runtime().unwrap().block_on(async {
             let root = tempfile::tempdir().unwrap();
             let library = Library::open(root.path(), false).await.unwrap();
-            assert_eq!(schema_version(&library.db).await.unwrap(), 7);
+            assert_eq!(schema_version(&library.db).await.unwrap(), 8);
 
             let sql = "DEFINE TABLE migration_test; THROW 'migration failed';";
-            let error = apply(&library.db, 8, sql).await.unwrap_err();
-            assert!(error.contains("008"));
+            let error = apply(&library.db, 9, sql).await.unwrap_err();
+            assert!(error.contains("009"));
             assert!(error.contains("migration failed"));
-            assert_eq!(schema_version(&library.db).await.unwrap(), 7);
+            assert_eq!(schema_version(&library.db).await.unwrap(), 8);
             let mut response = library
                 .db
                 .query("RETURN (INFO FOR DB).tables.migration_test;")
@@ -133,11 +134,11 @@ mod tests {
                 .unwrap();
             assert_eq!(response.take::<Option<String>>(0).unwrap(), None);
 
-            apply(&library.db, 8, "DEFINE TABLE migration_test;")
+            apply(&library.db, 9, "DEFINE TABLE migration_test;")
                 .await
                 .unwrap();
-            assert_eq!(schema_version(&library.db).await.unwrap(), 8);
-            assert!(run(&library.db).await.unwrap_err().contains("最高支持 7"));
+            assert_eq!(schema_version(&library.db).await.unwrap(), 9);
+            assert!(run(&library.db).await.unwrap_err().contains("最高支持 8"));
             library.shutdown().await.unwrap();
         });
     }

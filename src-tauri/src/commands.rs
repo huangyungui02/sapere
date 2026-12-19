@@ -59,20 +59,28 @@ pub(crate) async fn open_book(
 }
 
 #[tauri::command]
-pub(crate) async fn analyze_chapter(
-    book_id: String,
-    number: u32,
+pub(crate) async fn generate_summary(
+    source: ContentChatSource,
     library: State<'_, Library>,
-) -> Result<analysis::ChapterAnalysis, String> {
-    library.analyze_chapter(&book_id, number).await
+) -> Result<String, String> {
+    library.generate_summary(&source).await
 }
 
 #[tauri::command]
-pub(crate) async fn summarize_book(
-    book_id: String,
+pub(crate) async fn extract_points(
+    source: ContentChatSource,
     library: State<'_, Library>,
-) -> Result<String, String> {
-    library.summarize_book(&book_id).await
+) -> Result<(), String> {
+    library.extract_points(&source).await
+}
+
+#[tauri::command]
+pub(crate) async fn add_point(
+    source: ContentChatSource,
+    content: String,
+    library: State<'_, Library>,
+) -> Result<(), String> {
+    library.add_point(&source, &content).await
 }
 
 #[tauri::command]
@@ -119,15 +127,12 @@ pub(crate) async fn open_episode(
 pub(crate) async fn extract_podcast(
     episode_id: String,
     progress: Channel<ExtractProgress>,
-    transcript_only: Option<bool>,
     library: State<'_, Library>,
 ) -> Result<PodcastEpisode, String> {
     let report = Arc::new(move |update| {
         let _ = progress.send(update);
     });
-    library
-        .extract_podcast(&episode_id, transcript_only.unwrap_or(false), report)
-        .await
+    library.extract_podcast(&episode_id, report).await
 }
 
 #[tauri::command]
@@ -335,9 +340,12 @@ pub(crate) async fn open_youtube_video(
 #[tauri::command]
 pub(crate) async fn delete_youtube_video(
     video_id: String,
+    point_retention: PointRetention,
     library: State<'_, Library>,
 ) -> Result<(), String> {
-    library.delete_youtube_video(&video_id).await
+    library
+        .delete_youtube_video(&video_id, point_retention)
+        .await
 }
 
 #[tauri::command]

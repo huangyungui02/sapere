@@ -1,4 +1,5 @@
 mod books;
+mod content_annotations;
 mod content_chat;
 mod migrations;
 mod podcasts;
@@ -40,7 +41,7 @@ pub struct Library {
     pub(super) db: Surreal<Any>,
     pub(super) books: PathBuf,
     pub(super) access: Mutex<()>,
-    pub(super) analysis_locks: Mutex<HashMap<(String, Option<u32>), Weak<Mutex<()>>>>,
+    pub(super) book_import_locks: Mutex<HashMap<String, Weak<Mutex<()>>>>,
     pub(super) chat_locks: Mutex<HashMap<RecordId, Weak<Mutex<()>>>>,
     pub(super) podcast_import: Mutex<()>,
     youtube_import: Mutex<()>,
@@ -79,7 +80,7 @@ impl Library {
             db,
             books: root.join("books"),
             access: Mutex::new(()),
-            analysis_locks: Mutex::new(HashMap::new()),
+            book_import_locks: Mutex::new(HashMap::new()),
             chat_locks: Mutex::new(HashMap::new()),
             podcast_import: Mutex::new(()),
             youtube_import: Mutex::new(()),
@@ -92,16 +93,10 @@ impl Library {
         self.db.shutdown().await.map_err(database_error)
     }
 
-    pub(super) async fn analysis_lock(
-        &self,
-        book_id: &str,
-        chapter_number: Option<u32>,
-    ) -> Arc<Mutex<()>> {
-        let mut locks = self.analysis_locks.lock().await;
+    pub(super) async fn book_import_lock(&self, book_id: &str) -> Arc<Mutex<()>> {
+        let mut locks = self.book_import_locks.lock().await;
         locks.retain(|_, lock| lock.strong_count() > 0);
-        let entry = locks
-            .entry((book_id.to_owned(), chapter_number))
-            .or_default();
+        let entry = locks.entry(book_id.to_owned()).or_default();
         entry.upgrade().unwrap_or_else(|| {
             let lock = Arc::new(Mutex::new(()));
             *entry = Arc::downgrade(&lock);

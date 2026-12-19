@@ -54,9 +54,9 @@
     interactOutsideBehavior="ignore"
   >
     <Dialog.Header>
-      <Dialog.Title>删除合并要点</Dialog.Title>
+      <Dialog.Title>删除合并卡片</Dialog.Title>
       <Dialog.Description>
-        恢复要点会把本次合并前的要点放回「有用」。一起删除会同时移除所有层级的参与要点。
+        恢复卡片会把本次合并前的卡片放回「有用」。一起删除会同时移除所有层级的参与卡片。
       </Dialog.Description>
     </Dialog.Header>
     {#if error}
@@ -65,7 +65,7 @@
     <Dialog.Footer>
       <Button variant="outline" disabled={deleting} onclick={close}>取消</Button>
       <Button variant="outline" disabled={deleting} onclick={() => void confirm("restore")}>
-        删除并恢复要点
+        删除并恢复卡片
       </Button>
       <Button variant="destructive" disabled={deleting} onclick={() => void confirm("delete_all")}>
         一起删除

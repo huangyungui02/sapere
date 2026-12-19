@@ -29,6 +29,7 @@ pub(crate) struct YoutubeVideo {
     pub(crate) channel_avatar_url: Option<String>,
     pub(crate) description: String,
     pub(crate) transcript: Option<Vec<TranscriptSegment>>,
+    pub(crate) summary: Option<String>,
 }
 
 pub(crate) fn is_video_id(id: &str) -> bool {
@@ -196,6 +197,7 @@ fn parse_video(id: String, page: &str) -> Result<YoutubeVideo, String> {
         channel_avatar_url: None,
         description,
         transcript: None,
+        summary: None,
     })
 }
 

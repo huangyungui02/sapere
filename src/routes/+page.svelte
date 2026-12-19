@@ -54,15 +54,12 @@
         image: cover ? convertFileSrc(cover) : undefined,
         count: `${preview.chapters.length} 章`,
         selectionLabel: "选择章节",
-        activeId: workspace.selectedChapter === null ? "overview" : String(workspace.selectedChapter),
-        items: [
-          { id: "overview", title: "全书概览", overview: true, select: () => workspace.selectChapter(null) },
-          ...preview.chapters.map((chapter, index) => ({
-            id: String(index),
-            title: chapter.title,
-            select: () => workspace.selectChapter(index),
-          })),
-        ],
+        activeId: String(workspace.selectedChapter),
+        items: preview.chapters.map((chapter, index) => ({
+          id: String(index),
+          title: chapter.title,
+          select: () => workspace.selectChapter(index),
+        })),
       };
     }
 
@@ -160,7 +157,7 @@
       point = workspace.points.find((item) => item.point_id === target);
     }
     if (!point || point.merged_into) {
-      workspace.notice = "这条认知要点已不在知识库中。";
+      workspace.notice = "这条知识卡片已不在知识库中。";
       return;
     }
     openReview(point);
@@ -324,9 +321,8 @@
             <BookReader
               book={workspace.preview}
               models={workspace.geminiModels}
-              bind:selected={workspace.selectedChapter}
-              busy={workspace.busy}
-              onAnalyze={(book) => void workspace.analyzeChapters(book)}
+              selected={workspace.selectedChapter}
+              annotations={workspace.readerAnnotations}
             />
           {/key}
         {:else if workspace.video}
@@ -335,6 +331,7 @@
               video={workspace.video}
               models={workspace.geminiModels}
               busy={workspace.busy}
+              annotations={workspace.readerAnnotations}
               onPlay={(videoId) => workspace.loadYoutubePlayer(videoId)}
               onExtractTranscript={(videoId) => workspace.extractYoutubeTranscript(videoId)}
             />
@@ -345,8 +342,8 @@
               episode={workspace.podcast}
               models={workspace.geminiModels}
               loading={workspace.busy}
-              onExtract={() => workspace.podcast && void workspace.extractPodcast(workspace.podcast)}
-              onExtractTranscript={() => workspace.podcast && void workspace.extractPodcast(workspace.podcast, true)}
+              annotations={workspace.readerAnnotations}
+              onExtractTranscript={() => workspace.podcast && void workspace.extractPodcast(workspace.podcast)}
             />
           {/key}
         {/if}

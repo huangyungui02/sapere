@@ -109,7 +109,7 @@ impl GeminiClient {
                     || embedding.values.iter().all(|value| *value == 0.0)
             })
         {
-            return Err("Gemini 返回的向量与认知要点不匹配。".into());
+            return Err("Gemini 返回的向量与知识卡片不匹配。".into());
         }
         Ok(result
             .embeddings
