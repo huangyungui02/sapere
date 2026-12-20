@@ -25,6 +25,7 @@
       sending: boolean;
       onSetStatus: (status: PointStatus) => void;
       onDelete: () => void;
+      onNext?: () => void;
       onMerge?: () => void;
     };
     onToggleSource?: () => void;
@@ -74,7 +75,7 @@
           variant={point.status === "curated" ? "outline" : "default"}
           size="sm"
           disabled={reviewActions.disabled}
-          onclick={() => reviewActions?.onSetStatus(point.status === "curated" ? "pending" : "curated")}
+          onclick={() => reviewActions?.onSetStatus(point.status === "curated" ? "uncurated" : "curated")}
         >
           <Bookmark data-icon="inline-start" fill={point.status === "curated" ? "currentColor" : "none"} aria-hidden="true" />
           {point.status === "curated" ? "取消沉淀" : "沉淀"}
@@ -103,18 +104,16 @@
         </Button>
       </div>
 
-      {#if point.status !== "uncurated"}
-        <Button
-          variant="ghost"
-          size="sm"
-          class="text-muted-foreground hover:text-foreground"
-          disabled={reviewActions.disabled}
-          onclick={() => reviewActions?.onSetStatus("uncurated")}
-        >
-          <SkipForward data-icon="inline-start" aria-hidden="true" />
-          跳过
-        </Button>
-      {/if}
+      <Button
+        variant="ghost"
+        size="sm"
+        class="text-muted-foreground hover:text-foreground"
+        disabled={reviewActions.disabled || (point.status !== "pending" && !reviewActions.onNext)}
+        onclick={() => point.status === "pending" ? reviewActions?.onSetStatus("uncurated") : reviewActions?.onNext?.()}
+      >
+        <SkipForward data-icon="inline-start" aria-hidden="true" />
+        {point.status === "pending" ? "跳过" : "下一张"}
+      </Button>
     </div>
   {/if}
 </article>

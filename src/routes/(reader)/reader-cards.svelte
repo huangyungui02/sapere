@@ -199,7 +199,7 @@
           aria-pressed={curated}
           title={curated ? "取消沉淀" : "沉淀"}
           disabled={annotations.busy || merged || selecting}
-          onclick={() => annotations.onSetPointsStatus([point.point_id], curated ? "pending" : "curated")}
+          onclick={() => annotations.onSetPointsStatus([point.point_id], curated ? "uncurated" : "curated")}
         >
           <Bookmark class="size-3.5" data-icon="inline-start" fill={curated ? "currentColor" : "none"} aria-hidden="true" />
           {curated ? "已沉淀" : "沉淀"}

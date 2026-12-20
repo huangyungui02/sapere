@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ChevronLeft, ChevronRight } from "@lucide/svelte";
+  import { ArrowLeft, ChevronLeft, ChevronRight } from "@lucide/svelte";
   import { Button } from "#lib/components/ui/button/index.js";
   import type { PointStatus } from "#lib/types.js";
 
@@ -15,6 +15,7 @@
     currentIndex,
     totalCount,
     disabled,
+    onBack,
     onSelectTab,
     onStep,
   }: {
@@ -23,12 +24,16 @@
     currentIndex: number;
     totalCount: number;
     disabled: boolean;
+    onBack: () => void;
     onSelectTab: (status: PointStatus) => void;
     onStep: (delta: number) => void;
   } = $props();
 </script>
 
-<div class="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b px-4 py-2.5 sm:px-6">
+<div class="flex shrink-0 flex-wrap items-center gap-3 border-b px-4 py-2.5 sm:px-6">
+  <Button variant="ghost" size="sm" {disabled} onclick={onBack}>
+    <ArrowLeft data-icon="inline-start" aria-hidden="true" /> 返回
+  </Button>
   <div class="flex items-center gap-1" role="tablist" aria-label="卡片状态筛选">
     {#each STATUS_TABS as tab (tab.value)}
       <Button
@@ -48,7 +53,7 @@
   </div>
 
   {#if totalCount > 0}
-    <div class="flex items-center gap-1.5">
+    <div class="ml-auto flex items-center gap-1.5">
       <span class="mr-1 text-xs tabular-nums text-muted-foreground">
         {currentIndex + 1} / {totalCount}
       </span>

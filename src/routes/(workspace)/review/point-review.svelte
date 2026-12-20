@@ -31,6 +31,7 @@
     scope = () => true,
     models,
     busy,
+    onBack,
     onPointUpdated,
     onPointsChanged,
     onError,
@@ -41,6 +42,7 @@
     scope?: (point: PointItem) => boolean;
     models: GeminiModelInfo[];
     busy: boolean;
+    onBack: () => void;
     onPointUpdated: (point: PointItem) => void;
     onPointsChanged: (changes: PointChanges) => void;
     onError: (message: string) => void;
@@ -342,6 +344,7 @@
         sending: sendingPointId !== null,
         onSetStatus: (status) => void setStatus(status),
         onDelete: () => void deleteCurrentPoint(),
+        onNext: filteredPoints.length > 1 ? () => stepCard(1) : undefined,
         onMerge: similarCards.length ? () => openMerge(similarCards) : undefined,
       }}
       onToggleSource={mergePointIds ? undefined : () => void toggleSource()}
@@ -356,6 +359,7 @@
     {currentIndex}
     totalCount={filteredPoints.length}
     disabled={mergePointIds !== null}
+    {onBack}
     onSelectTab={selectTab}
     onStep={stepCard}
   />

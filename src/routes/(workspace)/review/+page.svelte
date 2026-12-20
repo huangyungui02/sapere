@@ -10,7 +10,6 @@
   import { onMount } from "svelte";
   const { workspace } = getWorkspaceContext();
   const { setMergeOpen } = getReviewLayout();
-  let mergeOpen = $state(false);
   const scopedIds = $derived(reviewPointIds(workspace.points, page.url.searchParams));
   const initialPoint = $derived(workspace.points.find((point) => point.point_id === page.url.searchParams.get("point")) ?? null);
   function back() {
@@ -22,18 +21,20 @@
     return () => setMergeOpen(false);
   });
 </script>
-<div class="flex shrink-0 items-center border-b px-3 py-2 sm:px-5" inert={mergeOpen}>
-  <Button variant="ghost" size="sm" onclick={back}>
-    <ArrowLeft data-icon="inline-start" aria-hidden="true" /> 返回
-  </Button>
-</div>
 {#if !workspace.busy || workspace.points.length}
   {#key page.url.search}
     <PointReview points={workspace.points} {initialPoint} models={workspace.geminiModels} busy={workspace.busy}
       scope={(point) => scopedIds.has(point.point_id)}
+      onBack={back}
       onPointUpdated={(point) => workspace.handlePointUpdated(point)}
       onPointsChanged={(changes) => workspace.handlePointsChanged(changes)}
       onError={(message) => (workspace.notice = message)}
-      onMergeOpenChange={(open) => { mergeOpen = open; setMergeOpen(open); }} />
+      onMergeOpenChange={setMergeOpen} />
   {/key}
+{:else}
+  <div class="flex shrink-0 items-center border-b px-4 py-2.5 sm:px-6">
+    <Button variant="ghost" size="sm" onclick={back}>
+      <ArrowLeft data-icon="inline-start" aria-hidden="true" /> 返回
+    </Button>
+  </div>
 {/if}
