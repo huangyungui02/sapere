@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Plus, Sparkles, Bookmark, Trash2, ListChecks, Check, Layers } from "@lucide/svelte";
+  import { Plus, Sparkles, Bookmark, Trash2, ListChecks, Check, Play } from "@lucide/svelte";
   import { tick } from "svelte";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
@@ -32,7 +32,6 @@
     .filter((point) => filter === "all" || (!point.merged_into && point.status === filter))
     .sort((a, b) => (a.merged_into ? 3 : statusOrder[a.status]) - (b.merged_into ? 3 : statusOrder[b.status]) || a.position - b.position));
   const availablePoints = $derived(visiblePoints.filter((point) => !point.merged_into));
-  const pendingCount = $derived(activePoints.filter((point) => point.status === "pending").length);
   const filterItems = $derived(filters.map((item) => ({
     ...item, count: item.value === "all" ? annotations.points.length : activePoints.filter((point) => point.status === item.value).length,
   })));
@@ -91,60 +90,60 @@
   }
 </script>
 
-<div class="flex flex-col gap-4 p-5 sm:px-8">
-  <div class="flex flex-wrap items-center justify-between gap-2">
-    <Select.Root type="single" value={filter} onValueChange={selectFilter}>
-      <Select.Trigger size="sm" aria-label="知识卡片分类">
-        {filterItems.find((item) => item.value === filter)?.label}
-        <span class="text-xs tabular-nums text-muted-foreground">{visiblePoints.length}</span>
-      </Select.Trigger>
-      <Select.Content>
-        {#each filterItems as item (item.value)}
-          <Select.Item value={item.value} label={item.label}>
-            <span class="flex-1">{item.label}</span>
-            <span class="text-xs tabular-nums text-muted-foreground">{item.count}</span>
-          </Select.Item>
-        {/each}
-      </Select.Content>
-    </Select.Root>
-    <Button variant="outline" size="sm" disabled={annotations.busy || selecting || !activePoints.length} onclick={annotations.onReview}>
-      <Layers data-icon="inline-start" aria-hidden="true" /> 开始回顾
-      {#if pendingCount}<span class="text-xs tabular-nums text-muted-foreground">{pendingCount}</span>{/if}
-    </Button>
-  </div>
+<div class="@container flex flex-col gap-4 p-5 sm:px-8">
   {#if selecting}
     <div class="-m-0.5 flex items-center gap-2 overflow-x-auto p-0.5">
-      <Button variant="outline" size="sm" class="aria-pressed:bg-muted" disabled={annotations.busy || !availablePoints.length} aria-pressed={allSelected} title={allSelected ? "取消全选" : "全选"} onclick={toggleAll}>
-        <ListChecks data-icon="inline-start" aria-hidden="true" />
-        全选
-      </Button>
-      <Button variant="outline" size="sm" disabled={annotations.busy || !pointsToCurate.length} onclick={curateSelected}>
+      <Button variant="outline" size="sm" disabled={annotations.busy || !pointsToCurate.length} aria-label="沉淀" title="沉淀" onclick={curateSelected}>
         <Bookmark data-icon="inline-start" aria-hidden="true" />
-        沉淀
+        <span class="hidden @[18rem]:inline">沉淀</span>
       </Button>
-      <Button variant="outline" size="sm" disabled={annotations.busy || !selectedPoints.length} onclick={() => (confirmDelete = true)}>
+      <Button variant="outline" size="sm" disabled={annotations.busy || !selectedPoints.length} aria-label="删除" title="删除" onclick={() => (confirmDelete = true)}>
         <Trash2 data-icon="inline-start" aria-hidden="true" />
-        删除
+        <span class="hidden @[18rem]:inline">删除</span>
+      </Button>
+      <Button variant="outline" size="sm" class="aria-pressed:bg-muted" disabled={annotations.busy || !availablePoints.length} aria-pressed={allSelected} aria-label="全选" title={allSelected ? "取消全选" : "全选"} onclick={toggleAll}>
+        <ListChecks data-icon="inline-start" aria-hidden="true" />
+        <span class="hidden @[18rem]:inline">全选</span>
       </Button>
       <Button variant="outline" size="sm" disabled={annotations.busy} onclick={endSelection}>取消</Button>
       <span class="sr-only" aria-live="polite">已选 {selectedPoints.length} 张</span>
     </div>
   {:else}
-    <div class="flex flex-wrap items-center gap-2">
+    <div class="flex flex-wrap items-center gap-1.5">
+      <Select.Root type="single" value={filter} onValueChange={selectFilter}>
+        <Select.Trigger size="sm" aria-label="知识卡片分类">
+          {filterItems.find((item) => item.value === filter)?.label}
+          <span class="text-xs tabular-nums text-muted-foreground">{visiblePoints.length}</span>
+        </Select.Trigger>
+        <Select.Content>
+          <Select.Group>
+            {#each filterItems as item (item.value)}
+              <Select.Item value={item.value} label={item.label}>
+                <span class="flex-1">{item.label}</span>
+                <span class="text-xs tabular-nums text-muted-foreground">{item.count}</span>
+              </Select.Item>
+            {/each}
+          </Select.Group>
+        </Select.Content>
+      </Select.Root>
+      <Button variant="outline" size="sm" class="ml-auto" disabled={annotations.busy || !activePoints.length} aria-label="回顾" title="开始回顾" onclick={annotations.onReview}>
+        <Play data-icon="inline-start" aria-hidden="true" />
+        <span class="hidden @[21rem]:inline">回顾</span>
+      </Button>
       {#if !annotations.points.length}
-        <Button variant="outline" size="sm" disabled={annotations.busy || !canExtract} onclick={annotations.onExtractPoints}>
+        <Button variant="outline" size="sm" disabled={annotations.busy || !canExtract} aria-label="AI 提取" title="AI 提取" onclick={annotations.onExtractPoints}>
           <Sparkles data-icon="inline-start" aria-hidden="true" />
-          AI 提取
+          <span class="hidden @[21rem]:inline">AI 提取</span>
         </Button>
       {/if}
-      <Button variant="outline" size="sm" disabled={annotations.busy} aria-expanded={open} aria-controls={open ? editorId : undefined} onclick={openEditor}>
+      <Button variant="outline" size="sm" disabled={annotations.busy} aria-label="手动添加" title="手动添加" aria-expanded={open} aria-controls={open ? editorId : undefined} onclick={openEditor}>
         <Plus data-icon="inline-start" aria-hidden="true" />
-        手动添加
+        <span class="hidden @[21rem]:inline">添加</span>
       </Button>
       {#if availablePoints.length}
-        <Button variant="outline" size="sm" disabled={annotations.busy} onclick={startSelection}>
+        <Button variant="outline" size="sm" disabled={annotations.busy} aria-label="批量选择" title="批量选择" onclick={startSelection}>
           <ListChecks data-icon="inline-start" aria-hidden="true" />
-          批量选择
+          <span class="hidden @[21rem]:inline">选择</span>
         </Button>
       {/if}
     </div>
@@ -189,8 +188,8 @@
         {/if}
         {#if merged}
           <span class="mr-auto text-xs text-muted-foreground">已合并</span>
-        {:else if !selecting && !curated}
-          <span class="mr-auto text-xs text-muted-foreground">{point.status === "pending" ? "待回顾" : "未沉淀"}</span>
+        {:else if !selecting && point.status === "uncurated"}
+          <span class="mr-auto text-xs text-muted-foreground">未沉淀</span>
         {/if}
         <Button
           variant="ghost"
