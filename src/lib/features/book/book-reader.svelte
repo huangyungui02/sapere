@@ -1,6 +1,6 @@
 <script lang="ts">
   import ReaderLayout from "#lib/components/reader-layout.svelte";
-  import { renderChapterMarkdown } from "#lib/features/markdown/chapter-markdown.js";
+  import { renderMarkdown } from "#lib/features/markdown/render-markdown.js";
   import type { BookPreview, GeminiModelInfo, ReaderAnnotations } from "#lib/types.js";
 
   let {
@@ -19,7 +19,7 @@
 
   const chapter = $derived(book.chapters[selected]);
   const renderedHtml = $derived(
-    chapter ? renderChapterMarkdown(chapter.markdown, book.directory) : "",
+    chapter ? renderMarkdown(chapter.markdown, book.directory) : "",
   );
   const hideChapterHeading = $derived(
     Boolean(chapter && markdownStartsWithTitle(chapter.markdown, chapter.title)),

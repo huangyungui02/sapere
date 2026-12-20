@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { FileText, GalleryVerticalEnd, Sparkles, AlignLeft } from "@lucide/svelte";
+  import { FileText, GalleryVerticalEnd, Sparkles } from "@lucide/svelte";
   import { Tabs } from "bits-ui";
   import { tick, untrack } from "svelte";
   import TranscriptPane from "#lib/components/transcript-pane.svelte";
@@ -25,16 +25,15 @@
   } = $props();
 
   const panelId = "reader-panel-content";
-  const label = $derived(media ? "文字稿、摘要、知识卡片与 AI 对话" : "摘要、知识卡片与 AI 对话");
+  const label = $derived(media ? "文字稿、AI 对话与知识卡片" : "AI 对话与知识卡片");
   const hasTranscript = $derived(Boolean(media?.segments?.length));
   const tabs = $derived([
     ...(media ? [{ value: "transcript", label: "文字稿", icon: FileText, disabled: false }] : []),
-    { value: "summary", label: "摘要", icon: AlignLeft, disabled: false },
-    { value: "points", label: "知识卡片", icon: GalleryVerticalEnd, disabled: false },
     { value: "chat", label: "AI 对话", icon: Sparkles, disabled: Boolean(media && !hasTranscript) },
+    { value: "points", label: "知识卡片", icon: GalleryVerticalEnd, disabled: false },
   ]);
-  let tab = $state(untrack(() => media ? "transcript" : "summary"));
-  let chatOpened = $state(false);
+  let tab = $state(untrack(() => media ? "transcript" : "chat"));
+  let chatOpened = $state(untrack(() => !media));
 
   function selectTab(value: string) {
     tab = value;
@@ -69,17 +68,21 @@
             <Tabs.Trigger id={`${panelId}-${item.value}-tab`} value={item.value} disabled={item.disabled} class={triggerClass}>
               <item.icon size={16} class="shrink-0" aria-hidden="true" />
               {item.label}
+              {#if item.value === "points"}
+                <span class="text-xs tabular-nums text-muted-foreground">{annotations.points.length}</span>
+              {/if}
             </Tabs.Trigger>
           {/each}
         </Tabs.List>
       {:else}
         <div role="group" aria-label="右侧栏快捷入口" class="mr-auto flex min-w-0 items-center gap-1 lg:mr-0 lg:w-full lg:flex-col lg:py-2">
           {#each tabs as item (item.value)}
+            {@const itemLabel = item.value === "points" ? `${item.label} (${annotations.points.length})` : item.label}
             <Button
               variant="ghost"
               size="icon-sm"
-              aria-label={`打开${item.label}`}
-              title={item.label}
+              aria-label={`打开${itemLabel}`}
+              title={itemLabel}
               aria-controls={panelId}
               disabled={item.disabled}
               onclick={() => openTab(item.value)}
@@ -118,21 +121,6 @@
           {#if chatOpened && (!media || hasTranscript)}
             <ContentChat {source} {models} visible={expanded && tab === "chat"} />
           {/if}
-        </Tabs.Content>
-        <Tabs.Content value="summary" tabindex={-1} class="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-          <div class="flex flex-col items-start gap-4 p-5 sm:px-8">
-            {#if annotations.summary}
-              <p class="text-sm leading-relaxed wrap-anywhere whitespace-pre-wrap">{annotations.summary}</p>
-            {:else}
-              <Button variant="outline" size="sm" disabled={annotations.busy || Boolean(media && !hasTranscript)} onclick={annotations.onGenerateSummary}>
-                <Sparkles data-icon="inline-start" aria-hidden="true" />
-                生成摘要
-              </Button>
-              {#if media && !hasTranscript}
-                <p class="text-sm text-muted-foreground">请先提取文字稿。</p>
-              {/if}
-            {/if}
-          </div>
         </Tabs.Content>
         <Tabs.Content value="points" tabindex={-1} class="min-h-0 flex-1 overflow-y-auto overscroll-contain">
           <ReaderCards {annotations} canExtract={!media || hasTranscript} />

@@ -1,6 +1,7 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
 import DOMPurify from "dompurify";
 import { Marked, type RendererObject } from "marked";
+import markedCjkFriendly from "marked-cjk-friendly";
 
 const LOCAL_IMAGE_PATH = /^assets\/\d+\.(jpg|jpeg|png|gif|webp|svg|bmp|avif)$/;
 const EXTERNAL_LINK = /^(?:https?:|mailto:)/i;
@@ -14,14 +15,14 @@ function escapeAttr(value: string): string {
     .replaceAll(">", "&gt;");
 }
 
-export function renderChapterMarkdown(markdown: string, directory: string): string {
-  const base = directory.replace(/[\\/]+$/, "");
+export function renderMarkdown(markdown: string, directory?: string): string {
+  const base = directory?.replace(/[\\/]+$/, "");
   const renderer: RendererObject = {
     html() {
       return "";
     },
     image({ href, title, text }) {
-      if (!href || !LOCAL_IMAGE_PATH.test(href)) {
+      if (base === undefined || !href || !LOCAL_IMAGE_PATH.test(href)) {
         return "";
       }
       const src = escapeAttr(convertFileSrc(`${base}/${href}`));
@@ -46,7 +47,7 @@ export function renderChapterMarkdown(markdown: string, directory: string): stri
     },
   };
 
-  const parser = new Marked({ async: false, gfm: true, renderer });
+  const parser = new Marked({ async: false, gfm: true, renderer }, markedCjkFriendly());
   const rawHtml = parser.parse(markdown) as string;
 
   return DOMPurify.sanitize(rawHtml, {

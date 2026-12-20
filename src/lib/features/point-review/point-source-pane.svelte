@@ -4,7 +4,7 @@
   import { Button } from "#lib/components/ui/button/index.js";
   import { Spinner } from "#lib/components/ui/spinner/index.js";
   import { formatTimestamp } from "#lib/format-timestamp.js";
-  import { renderChapterMarkdown } from "#lib/features/markdown/chapter-markdown.js";
+  import { renderMarkdown } from "#lib/features/markdown/render-markdown.js";
   import type { PointItem, PointSource } from "#lib/types.js";
 
   let {
@@ -20,7 +20,7 @@
   } = $props();
 
   const renderedHtml = $derived(
-    source?.kind === "book_chapter" ? renderChapterMarkdown(source.markdown, source.directory) : "",
+    source?.kind === "book_chapter" ? renderMarkdown(source.markdown, source.directory) : "",
   );
   const mergedSources = $derived(
     source?.kind === "merged"

@@ -37,25 +37,27 @@
     onSeek: episode.audio_url ? seekTo : undefined,
   }}
 >
-  {#if episode.audio_url}
-    <div class="flex flex-col gap-2">
-      <audio
-        bind:this={audioEl}
-        src={episode.audio_url}
-        controls
-        preload="metadata"
-        aria-label="播放本集播客"
-        class="w-full"
-        onerror={() => (playbackFailed = true)}
-        onloadedmetadata={() => (playbackFailed = false)}
-      ></audio>
-      {#if playbackFailed}
-        <p role="alert" class="text-sm text-destructive">无法播放音频，请检查网络连接。</p>
-      {/if}
-    </div>
-  {:else if !loading}
-    <p class="text-sm text-muted-foreground">音频暂不可播放。可从左侧重新打开这期播客。</p>
-  {/if}
+  {#snippet leading()}
+    {#if episode.audio_url}
+      <div class="flex flex-col gap-2">
+        <audio
+          bind:this={audioEl}
+          src={episode.audio_url}
+          controls
+          preload="metadata"
+          aria-label="播放本集播客"
+          class="w-full"
+          onerror={() => (playbackFailed = true)}
+          onloadedmetadata={() => (playbackFailed = false)}
+        ></audio>
+        {#if playbackFailed}
+          <p role="alert" class="text-sm text-destructive">无法播放音频，请检查网络连接。</p>
+        {/if}
+      </div>
+    {:else if !loading}
+      <p class="text-sm text-muted-foreground">音频暂不可播放。可从左侧重新打开这期播客。</p>
+    {/if}
+  {/snippet}
 
   {#if episode.description}
     <section aria-labelledby="episode-description-title" class="flex flex-col gap-3 border-t pt-6">

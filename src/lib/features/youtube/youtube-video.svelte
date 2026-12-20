@@ -27,37 +27,39 @@
     onExtract: () => onExtractTranscript(video.video_id),
   }}
 >
-  {#if playerUrl}
-    <iframe
-      src={playerUrl}
-      title={video.title}
-      class="aspect-video min-h-[200px] w-full rounded-lg bg-black"
-      allow="autoplay *; encrypted-media *; picture-in-picture *; fullscreen *"
-      allowfullscreen
-      sandbox="allow-scripts allow-same-origin allow-presentation allow-popups allow-popups-to-escape-sandbox"
-    ></iframe>
-  {:else}
-    <button
-      type="button"
-      class="group relative grid aspect-video min-h-[200px] w-full place-items-center overflow-hidden rounded-lg border bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50"
-      aria-label="在 Sapere 中播放"
-      title="在 Sapere 中播放"
-      disabled={busy}
-      onclick={async () => (playerUrl = await onPlay(video.video_id))}
-    >
-      {#if !thumbnailFailed}
-        <img
-          src={`https://i.ytimg.com/vi/${video.video_id}/hqdefault.jpg`}
-          alt=""
-          class="absolute inset-0 size-full object-cover"
-          onerror={() => (thumbnailFailed = true)}
-        />
-      {/if}
-      <span class="relative grid size-14 place-items-center rounded-full bg-primary text-primary-foreground shadow-md transition-transform group-hover:scale-105">
-        <Play class="ml-0.5 size-6" fill="currentColor" aria-hidden="true" />
-      </span>
-    </button>
-  {/if}
+  {#snippet leading()}
+    {#if playerUrl}
+      <iframe
+        src={playerUrl}
+        title={video.title}
+        class="aspect-video min-h-[200px] w-full rounded-lg bg-black"
+        allow="autoplay *; encrypted-media *; picture-in-picture *; fullscreen *"
+        allowfullscreen
+        sandbox="allow-scripts allow-same-origin allow-presentation allow-popups allow-popups-to-escape-sandbox"
+      ></iframe>
+    {:else}
+      <button
+        type="button"
+        class="group relative grid aspect-video min-h-[200px] w-full place-items-center overflow-hidden rounded-lg border bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50"
+        aria-label="在 Sapere 中播放"
+        title="在 Sapere 中播放"
+        disabled={busy}
+        onclick={async () => (playerUrl = await onPlay(video.video_id))}
+      >
+        {#if !thumbnailFailed}
+          <img
+            src={`https://i.ytimg.com/vi/${video.video_id}/hqdefault.jpg`}
+            alt=""
+            class="absolute inset-0 size-full object-cover"
+            onerror={() => (thumbnailFailed = true)}
+          />
+        {/if}
+        <span class="relative grid size-14 place-items-center rounded-full bg-primary text-primary-foreground shadow-md transition-transform group-hover:scale-105">
+          <Play class="ml-0.5 size-6" fill="currentColor" aria-hidden="true" />
+        </span>
+      </button>
+    {/if}
+  {/snippet}
 
   {#if video.description}
     <section aria-labelledby="video-description" class="flex flex-col gap-3 border-t pt-6">

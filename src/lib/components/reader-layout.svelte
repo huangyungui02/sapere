@@ -2,6 +2,7 @@
   import type { ComponentProps, Snippet } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
   import ReaderPanel from "#lib/features/content-chat/reader-panel.svelte";
+  import ReaderSummary from "#lib/features/content-chat/reader-summary.svelte";
   import type { ContentChatSource, GeminiModelInfo, ReaderAnnotations } from "#lib/types.js";
 
   let {
@@ -12,6 +13,7 @@
     media,
     annotations,
     scrollArea = $bindable<HTMLElement>(),
+    leading,
     children,
   }: {
     title: string;
@@ -21,6 +23,7 @@
     media?: ComponentProps<typeof ReaderPanel>["media"];
     annotations: ReaderAnnotations;
     scrollArea?: HTMLElement;
+    leading?: Snippet;
     children: Snippet;
   } = $props();
 
@@ -68,6 +71,12 @@
       >
         {title}
       </h1>
+      {@render leading?.()}
+      {#if source}
+        {#key sourceKey}
+          <ReaderSummary {annotations} canGenerate={!media || Boolean(media.segments?.length)} />
+        {/key}
+      {/if}
       {@render children()}
     </div>
   </section>
