@@ -58,7 +58,8 @@
   let sendingPointId = $state<string | null>(null);
   let pendingUserMessage = $state<string | null>(null);
   let streamingReply = $state("");
-  let updatingStatus = $state(false);
+  let pendingAction = $state<{ pointId: string; kind: "curate" | "skip" | "delete" } | null>(null);
+  const updatingStatus = $derived(pendingAction !== null);
   let mergePointIds = $state<string[] | null>(null);
   let mergedToDelete = $state<PointItem | null>(null);
   let scrollContainer = $state<HTMLElement>();
@@ -168,7 +169,7 @@
   async function setStatus(status: PointStatus) {
     const target = currentPoint;
     if (!target || updatingStatus || busy || !isTauri()) return;
-    updatingStatus = true;
+    pendingAction = { pointId: target.point_id, kind: target.status === "pending" && status === "uncurated" ? "skip" : "curate" };
     const nextCandidate =
       filteredPoints[currentIndex + 1] ?? filteredPoints[currentIndex - 1] ?? null;
     try {
@@ -184,7 +185,7 @@
     } catch (error) {
       onError(error instanceof Error ? error.message : String(error));
     } finally {
-      updatingStatus = false;
+      pendingAction = null;
     }
   }
 
@@ -195,7 +196,7 @@
       mergedToDelete = target;
       return;
     }
-    updatingStatus = true;
+    pendingAction = { pointId: target.point_id, kind: "delete" };
     const nextCandidate =
       filteredPoints[currentIndex + 1] ?? filteredPoints[currentIndex - 1] ?? null;
     try {
@@ -208,7 +209,7 @@
     } catch (error) {
       onError(error instanceof Error ? error.message : String(error));
     } finally {
-      updatingStatus = false;
+      pendingAction = null;
     }
   }
 
@@ -342,6 +343,7 @@
       reviewActions={{
         disabled: busy || updatingStatus || mergePointIds !== null,
         sending: sendingPointId !== null,
+        pending: pendingAction?.pointId === point.point_id ? pendingAction.kind : null,
         onSetStatus: (status) => void setStatus(status),
         onDelete: () => void deleteCurrentPoint(),
         onNext: filteredPoints.length > 1 ? () => stepCard(1) : undefined,

@@ -3,7 +3,7 @@
   import { onMount } from "svelte";
   import { beforeNavigate } from "$app/navigation";
   import DeleteConfirmDialog from "./delete-confirm-dialog.svelte";
-  import StatusToast from "./status-toast.svelte";
+  import { Toaster } from "#lib/components/ui/sonner/index.js";
   import SettingsDialog from "./settings-dialog.svelte";
   import { LibraryWorkspace } from "#lib/workspace/workspace.svelte.js";
   import { ThinkingWorkspace } from "#lib/workspace/thinking-workspace.svelte.js";
@@ -69,14 +69,14 @@
 
   async function confirmDelete(target: DeleteTarget, pointRetention: PointRetention) {
     if (workspace.busy) return;
-    deleteTarget = null;
     const callback = onDeleted;
-    onDeleted = undefined;
     if (await workspace.deleteTarget(target, pointRetention)) {
+      deleteTarget = null;
+      onDeleted = undefined;
       try {
         await callback?.();
       } catch (error) {
-        workspace.notice = String(error);
+        workspace.reportError(error);
       }
     }
   }
@@ -108,6 +108,8 @@
   onThemeChange={changeTheme}
   settings={workspace.settings}
   busy={workspace.busy}
+  saving={workspace.pending?.kind === "save-key"}
+  clearing={workspace.pending?.kind === "clear-key"}
   onSave={(apiKey) => workspace.saveApiKey(apiKey)}
   onClear={() => workspace.saveApiKey("")}
 />
@@ -115,11 +117,8 @@
 <DeleteConfirmDialog
   bind:target={deleteTarget}
   busy={workspace.busy}
+  deleting={workspace.pending?.kind === "delete-source"}
   onConfirm={(target, pointRetention) => void confirmDelete(target, pointRetention)}
 />
 
-<StatusToast
-  pending={workspace.pending}
-  notice={workspace.notice}
-  onDismissNotice={() => (workspace.notice = "")}
-/>
+<Toaster theme={theme === "dark" || (theme === "system" && systemDark) ? "dark" : "light"} richColors closeButton duration={6000} containerAriaLabel="通知" closeButtonAriaLabel="关闭通知" />

@@ -70,6 +70,9 @@ importers:
       svelte-check:
         specifier: ^4.7.9
         version: 4.7.9(picomatch@4.0.7)(svelte@5.60.0)(typescript@6.0.3)
+      svelte-sonner:
+        specifier: ^1.2.3
+        version: 1.2.3(svelte@5.60.0)
       tailwind-variants:
         specifier: ^3.3.1
         version: 3.3.1(tailwindcss@4.3.5)
@@ -749,6 +752,11 @@ packages:
       svelte: ^4.0.0 || ^5.0.0
       typescript: ^5.0.0 || ^6.0.0
 
+  svelte-sonner@1.2.3:
+    resolution: {integrity: sha512-SjQaDI/k6L/ordD2w84XOkGv3kaZwyGRsJzR+lHW097/aJCaydvp63VblMTFsrakm58BxRjUSySK/BWH9jdY1Q==}
+    peerDependencies:
+      svelte: ^5.0.0
+
   svelte-streamdown@5.1.1:
     resolution: {integrity: sha512-y2Kg3hFfCEcMGyGiuOI+Ol6ISL/UM0qcZ3ZxOF309gXtsNV3SEEDhf6KCN38miv+mDI9OrKUOkBdgwyuYDBdWg==}
     peerDependencies:
@@ -1365,6 +1373,10 @@ snapshots:
       typescript: 6.0.3
     transitivePeerDependencies:
       - picomatch
+
+  svelte-sonner@1.2.3(svelte@5.60.0):
+    dependencies:
+      svelte: 5.60.0
 
   svelte-streamdown@5.1.1(patch_hash=b4817789f1861f0487f291b5fddbc4eb88dc7dda8714ebdaa5f681c47b99cc59)(svelte@5.60.0):
     dependencies:

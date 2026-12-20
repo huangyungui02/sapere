@@ -5,6 +5,7 @@
   import { snapshot } from "$app/navigation";
   import TranscriptPane from "./transcript-pane.svelte";
   import { Button } from "#lib/components/ui/button/index.js";
+  import { Spinner } from "#lib/components/ui/spinner/index.js";
   import type { ContentChatSource, GeminiModelInfo, TranscriptSegment } from "#lib/types.js";
   import type { ReaderAnnotations, PointFilter } from "./reader-annotations.js";
   import ContentChat from "./content-chat.svelte";
@@ -19,6 +20,7 @@
     media?: {
       segments: TranscriptSegment[] | null;
       busy: boolean;
+      progress: string | null;
       onExtract: () => void;
       onSeek?: (seconds: number) => void;
     };
@@ -29,10 +31,11 @@
   const panelId = "reader-panel-content";
   const label = $derived(media ? "文字稿、知识卡片与 AI 对话" : "知识卡片与 AI 对话");
   const hasTranscript = $derived(Boolean(media?.segments?.length));
+  const pointsLoading = $derived(annotations.pending !== null && ["extract-points", "add-point", "set-points-status", "delete-points"].includes(annotations.pending.kind));
   const tabs = $derived([
-    ...(media ? [{ value: "transcript", label: "文字稿", icon: FileText, disabled: false }] : []),
-    { value: "points", label: "知识卡片", icon: GalleryVerticalEnd, disabled: false },
-    { value: "chat", label: "AI 对话", icon: Sparkles, disabled: Boolean(media && !hasTranscript) },
+    ...(media ? [{ value: "transcript", label: "文字稿", icon: FileText, disabled: false, loading: Boolean(media.progress) }] : []),
+    { value: "points", label: "知识卡片", icon: GalleryVerticalEnd, disabled: false, loading: pointsLoading },
+    { value: "chat", label: "AI 对话", icon: Sparkles, disabled: Boolean(media && !hasTranscript), loading: false },
   ]);
   let tab = $state(untrack(() => media ? "transcript" : "points"));
   let chatOpened = $state(false);
@@ -83,7 +86,7 @@
         <Tabs.List aria-label="右侧栏内容" class="mr-auto flex min-w-0 items-center gap-1 overflow-x-auto">
           {#each tabs as item (item.value)}
             <Tabs.Trigger id={`${panelId}-${item.value}-tab`} value={item.value} disabled={item.disabled} class={triggerClass}>
-              <item.icon size={16} class="shrink-0" aria-hidden="true" />
+              {#if item.loading && tab !== item.value}<Spinner class="shrink-0" aria-label="处理中" />{:else}<item.icon size={16} class="shrink-0" aria-hidden="true" />{/if}
               {item.label}
               {#if item.value === "points"}
                 <span class="text-xs tabular-nums text-muted-foreground">{annotations.points.length}</span>
@@ -104,7 +107,7 @@
               disabled={item.disabled}
               onclick={() => openTab(item.value)}
             >
-              <item.icon aria-hidden="true" />
+              {#if item.loading}<Spinner aria-label="处理中" />{:else}<item.icon aria-hidden="true" />{/if}
             </Button>
           {/each}
         </div>
@@ -127,9 +130,16 @@
                     ? "这部视频目前没有公开文字稿。"
                     : "提取文字稿后即可生成摘要、AI 提取知识卡片和开始 AI 对话。"}
                 </p>
-                <Button variant="outline" size="sm" disabled={media.busy} onclick={media.onExtract}>
-                  {source.kind === "video" && media.segments ? "重新检查文字稿" : "提取文字稿"}
-                </Button>
+                {#if media.progress}
+                  <div role="status" class="flex items-center gap-2 text-sm text-muted-foreground">
+                    <Spinner class="shrink-0" />
+                    <span>{media.progress}</span>
+                  </div>
+                {:else}
+                  <Button variant="outline" size="sm" disabled={media.busy} onclick={media.onExtract}>
+                    {source.kind === "video" && media.segments ? "重新检查文字稿" : "提取文字稿"}
+                  </Button>
+                {/if}
               </div>
             {/if}
           </Tabs.Content>

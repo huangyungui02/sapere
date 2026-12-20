@@ -43,6 +43,7 @@
   media={{
     segments: episode.transcript,
     busy: loading,
+    progress: annotations.pending?.kind === "extract-transcript" ? annotations.pending.message : null,
     onExtract: onExtractTranscript,
     onSeek: episode.audio_url ? seekTo : undefined,
   }}

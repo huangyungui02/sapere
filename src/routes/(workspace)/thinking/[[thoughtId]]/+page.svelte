@@ -28,7 +28,7 @@
       const target = point.merged_into;
       point = workspace.points.find((item) => item.point_id === target);
     }
-    if (!point || point.merged_into) { workspace.notice = "这条知识卡片已不在知识库中。"; return; }
+    if (!point || point.merged_into) { workspace.reportError("这条知识卡片已不在知识库中。"); return; }
     openReview({ pointId: point.point_id });
   }
 

@@ -1,4 +1,5 @@
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
+import { toast } from "svelte-sonner";
 import type {
   Book,
   DeleteTarget,
@@ -13,6 +14,14 @@ import type {
   YoutubeVideo,
 } from "#lib/types.js";
 
+export type PendingOperation = {
+  kind: "load-library" | "import-book" | "import-podcast" | "open-podcast" | "import-video"
+    | "load-player" | "extract-transcript" | "generate-summary" | "extract-points"
+    | "add-point" | "set-points-status" | "delete-points" | "save-key" | "clear-key" | "delete-source";
+  message: string;
+  pointIds?: string[];
+};
+
 export class LibraryWorkspace {
   books = $state.raw<Book[]>([]);
   podcasts = $state.raw<PodcastMetadata[]>([]);
@@ -25,8 +34,7 @@ export class LibraryWorkspace {
   private pointRefreshPending = false;
   settings = $state.raw<SettingsView | null>(null);
   geminiModels = $state.raw<GeminiModelInfo[]>([]);
-  pending = $state<string | null>(null);
-  notice = $state("");
+  pending = $state.raw<PendingOperation | null>(null);
   private youtubeAvatarLookups = new Set<string>();
 
   pendingPointCount = $derived(
@@ -39,7 +47,7 @@ export class LibraryWorkspace {
 
   init() {
     if (!isTauri()) return;
-    void this.run("正在打开资料库…", async () => {
+    void this.run({ kind: "load-library", message: "正在打开资料库…" }, async () => {
       await Promise.all([
         this.refreshBooks(),
         this.refreshPodcasts(),
@@ -105,7 +113,7 @@ export class LibraryWorkspace {
       this.classificationResult = result.up_to_date ? "知识分类已是最新" : "";
       await this.refreshPoints().catch(() => this.refreshPoints());
     } catch (error) {
-      this.notice = String(error);
+      this.reportError(error);
     } finally {
       this.classificationProgress = null;
     }
@@ -113,7 +121,7 @@ export class LibraryWorkspace {
 
   private refreshChangedPoints(refreshTopics = false) {
     if (refreshTopics || this.pointRefreshPending) {
-      void this.refreshPoints().catch((error) => { this.notice = String(error); });
+      void this.refreshPoints().catch((error) => this.reportError(error));
     }
   }
 
@@ -132,10 +140,10 @@ export class LibraryWorkspace {
 
   async saveApiKey(apiKey: string) {
     if (!isTauri()) {
-      this.notice = "请在 Sapere 桌面应用中修改设置。";
+      this.reportError("请在 Sapere 桌面应用中修改设置。");
       return false;
     }
-    const saved = await this.run(apiKey ? "正在保存设置…" : "正在清除已保存的 API Key…", async () => {
+    const saved = await this.run({ kind: apiKey ? "save-key" : "clear-key", message: apiKey ? "正在保存设置…" : "正在清除已保存的 API Key…" }, async () => {
       this.settings = await invoke<SettingsView>("save_gemini_api_key", { apiKey });
     });
 
@@ -174,7 +182,7 @@ export class LibraryWorkspace {
       episode: { command: "delete_episode", args: { episodeId: target.id }, message: "正在删除单集…" },
     };
     const { command, args, message } = commands[target.kind];
-    await this.run(message, async () => {
+    await this.run({ kind: "delete-source", message }, async () => {
       await invoke(command, { ...args, pointRetention });
       deleted = true;
       const refresh = target.kind === "book" ? this.refreshBooks()
@@ -184,18 +192,29 @@ export class LibraryWorkspace {
     return deleted;
   }
 
-  async run(message: string, action: () => Promise<void>) {
+  reportError(error: unknown) {
+    toast.error("操作失败", { description: error instanceof Error ? error.message : String(error) });
+  }
+
+  async run(operation: PendingOperation, action: (updateProgress: (message: string) => void) => Promise<void>, notifyProgress = false) {
     if (this.pending !== null) return false;
-    this.pending = message;
-    this.notice = "";
+    this.pending = operation;
+    const notification = notifyProgress ? toast.loading(operation.message) : undefined;
+    let active = true;
     try {
-      await action();
+      await action((message) => {
+        if (!active) return;
+        this.pending = { ...operation, message };
+        if (notification !== undefined) toast.loading(message, { id: notification });
+      });
       return true;
     } catch (error) {
-      this.notice = error instanceof Error ? error.message : String(error);
+      this.reportError(error);
       return false;
     } finally {
+      active = false;
       this.pending = null;
+      if (notification !== undefined) toast.dismiss(notification);
     }
   }
 }

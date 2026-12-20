@@ -2,6 +2,7 @@
   import * as Dialog from "#lib/components/ui/dialog/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
+  import { Spinner } from "#lib/components/ui/spinner/index.js";
 
   let {
     open = $bindable(false),
@@ -12,24 +13,31 @@
     open: boolean;
     source: "podcast" | "youtube";
     busy: boolean;
-    onSubmit: (url: string) => Promise<void>;
+    onSubmit: (url: string) => Promise<boolean>;
   } = $props();
 
   let inputUrl = $state("");
+  let submitting = $state(false);
   const youtube = $derived(source === "youtube");
 
   async function handleSubmit(event: SubmitEvent) {
     event.preventDefault();
     const url = inputUrl.trim();
-    if (!url || busy) return;
-    open = false;
-    inputUrl = "";
-    await onSubmit(url);
+    if (!url || busy || submitting) return;
+    submitting = true;
+    try {
+      if (await onSubmit(url)) {
+        open = false;
+        inputUrl = "";
+      }
+    } finally {
+      submitting = false;
+    }
   }
 </script>
 
 <Dialog.Root bind:open>
-  <Dialog.Content class="sm:max-w-md">
+  <Dialog.Content class="sm:max-w-md" showCloseButton={!submitting} escapeKeydownBehavior={submitting ? "ignore" : "close"} interactOutsideBehavior={submitting ? "ignore" : "close"}>
     <Dialog.Header>
       <Dialog.Title>{youtube ? "添加 YouTube 视频" : "添加小宇宙播客"}</Dialog.Title>
       <Dialog.Description>
@@ -47,14 +55,16 @@
           type="url"
           placeholder={youtube ? "https://www.youtube.com/watch?v=…" : "https://www.xiaoyuzhoufm.com/episode/…"}
           bind:value={inputUrl}
-          disabled={busy}
+          disabled={busy || submitting}
           required
         />
       </div>
 
       <Dialog.Footer>
-        <Button type="button" variant="outline" onclick={() => (open = false)}>取消</Button>
-        <Button type="submit" disabled={busy || !inputUrl.trim()}>添加到书库</Button>
+        <Button type="button" variant="outline" disabled={submitting} onclick={() => (open = false)}>取消</Button>
+        <Button type="submit" disabled={busy || submitting || !inputUrl.trim()}>
+          {#if submitting}<Spinner data-icon="inline-start" /> 正在添加{:else}添加到书库{/if}
+        </Button>
       </Dialog.Footer>
     </form>
   </Dialog.Content>

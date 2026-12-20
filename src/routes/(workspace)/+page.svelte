@@ -5,6 +5,7 @@
   import { convertFileSrc, invoke, isTauri } from "@tauri-apps/api/core";
   import { Plus, Podcast, Trash2, Video } from "@lucide/svelte";
   import { Button } from "#lib/components/ui/button/index.js";
+  import { Spinner } from "#lib/components/ui/spinner/index.js";
   import * as ContextMenu from "#lib/components/ui/context-menu/index.js";
   import type { BookPreview, PodcastItem, YoutubeVideo } from "#lib/types.js";
 
@@ -32,15 +33,15 @@
     picker.value = "";
     if (!file || busy) return;
     if (!/\.epub$/i.test(file.name) || file.size === 0 || file.size > 64 * 1024 * 1024) {
-      workspace.notice = "请选择不超过 64 MB 的 EPUB 文件。";
+      workspace.reportError("请选择不超过 64 MB 的 EPUB 文件。");
       return;
     }
     if (!isTauri()) {
-      workspace.notice = "请在 Sapere 桌面应用中打开 EPUB。";
+      workspace.reportError("请在 Sapere 桌面应用中打开 EPUB。");
       return;
     }
     let bookId = "";
-    if (await workspace.run("正在导入 EPUB…", async () => {
+    if (await workspace.run({ kind: "import-book", message: "正在导入 EPUB…" }, async () => {
       const book = await invoke<BookPreview>("import_epub", await file.arrayBuffer(), {
         headers: { "x-epub-filename": encodeURIComponent(file.name) },
       });
@@ -55,7 +56,7 @@
 
   function onSelectYoutube(videoId: string) {
     if (!isTauri()) {
-      workspace.notice = "请在 Sapere 桌面应用中添加 YouTube 视频。";
+      workspace.reportError("请在 Sapere 桌面应用中添加 YouTube 视频。");
       return;
     }
     return goto(`/videos/${encodeURIComponent(videoId)}`);
@@ -63,29 +64,33 @@
 
   async function openPodcast(source: { url: string } | { podcastId: string }) {
     if (!isTauri()) {
-      workspace.notice = "请在 Sapere 桌面应用中添加播客。";
-      return;
+      workspace.reportError("请在 Sapere 桌面应用中添加播客。");
+      return false;
     }
     const importing = "url" in source;
     let episodeId = "";
-    if (await workspace.run(importing ? "正在读取小宇宙单集…" : "正在打开播客…", async () => {
+    const opened = await workspace.run({ kind: importing ? "import-podcast" : "open-podcast", message: importing ? "正在读取小宇宙单集…" : "正在打开播客…" }, async () => {
       const episode = await invoke<PodcastItem>(importing ? "import_podcast" : "open_podcast", source);
       episodeId = episode.episode_id;
       if (importing) await workspace.refreshPodcasts();
-    })) await goto(`/podcasts/${encodeURIComponent(episodeId)}`);
+    }, !importing);
+    if (opened) await goto(`/podcasts/${encodeURIComponent(episodeId)}`);
+    return opened;
   }
 
   async function importYoutube(url: string) {
     if (!isTauri()) {
-      workspace.notice = "请在 Sapere 桌面应用中添加 YouTube 视频。";
-      return;
+      workspace.reportError("请在 Sapere 桌面应用中添加 YouTube 视频。");
+      return false;
     }
     let videoId = "";
-    if (await workspace.run("正在读取 YouTube 视频…", async () => {
+    const imported = await workspace.run({ kind: "import-video", message: "正在读取 YouTube 视频…" }, async () => {
       const video = await invoke<YoutubeVideo>("import_youtube_video", { url });
       videoId = video.video_id;
       await workspace.refreshVideos();
-    })) await onSelectYoutube(videoId);
+    });
+    if (imported) await onSelectYoutube(videoId);
+    return imported;
   }
 
   let failedCovers = $state<Record<string, true>>({});
@@ -126,7 +131,7 @@
 <AddLinkDialog bind:open={linkDialogOpen} source={linkSource} {busy}
   onSubmit={(url) => linkSource === "youtube" ? importYoutube(url) : openPodcast({ url })} />
 
-{#snippet sectionHeader(id: string, title: string, count: string, action: string, onclick: () => void)}
+{#snippet sectionHeader(id: string, title: string, count: string, action: string, onclick: () => void, importing = false)}
   <div class="flex flex-wrap items-center justify-between gap-3">
     <div class="flex items-center gap-2">
       <h2 {id} class="text-xl font-semibold tracking-tight">{title}</h2>
@@ -139,8 +144,9 @@
         disabled={busy}
         {onclick}
       >
-        <Plus aria-hidden="true" />
+        {#if importing}<Spinner aria-label="正在导入" />{:else}<Plus aria-hidden="true" />{/if}
       </Button>
+      {#if importing}<span role="status" class="text-xs text-muted-foreground">正在导入…</span>{/if}
     </div>
     <span class="text-xs tabular-nums text-muted-foreground">{count}</span>
   </div>
@@ -151,11 +157,14 @@
     <div class="@container mx-auto flex min-h-full w-full max-w-6xl flex-col px-5 py-7 sm:px-8 sm:py-9 lg:px-10">
       <header class="mb-8 flex flex-wrap items-center justify-between gap-4 border-b pb-5">
         <h1 class="text-2xl font-semibold tracking-tight">资料库</h1>
+        {#if workspace.pending?.kind === "load-library"}
+          <span role="status" class="flex items-center gap-2 text-sm text-muted-foreground"><Spinner /> 正在打开资料库…</span>
+        {/if}
       </header>
 
       <div class="flex flex-col gap-10 pb-8">
         <section aria-labelledby="shelf-books-title" class="flex flex-col gap-4">
-          {@render sectionHeader("shelf-books-title", "书籍", `${books.length} 本`, "导入 EPUB", onImportEpub)}
+          {@render sectionHeader("shelf-books-title", "书籍", `${books.length} 本`, "导入 EPUB", onImportEpub, workspace.pending?.kind === "import-book")}
           {#if books.length}
             <ul class="grid grid-cols-2 gap-x-5 gap-y-7 @sm:grid-cols-3 @lg:grid-cols-4 @2xl:grid-cols-5 @4xl:grid-cols-6">
               {#each books as book (book.book_id)}

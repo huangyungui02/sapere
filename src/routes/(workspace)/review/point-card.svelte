@@ -10,6 +10,7 @@
     Trash2,
   } from "@lucide/svelte";
   import { Button } from "#lib/components/ui/button/index.js";
+  import { Spinner } from "#lib/components/ui/spinner/index.js";
   import type { PointItem, PointStatus } from "#lib/types.js";
 
   let {
@@ -23,6 +24,7 @@
     reviewActions?: {
       disabled: boolean;
       sending: boolean;
+      pending: "curate" | "skip" | "delete" | null;
       onSetStatus: (status: PointStatus) => void;
       onDelete: () => void;
       onNext?: () => void;
@@ -77,7 +79,11 @@
           disabled={reviewActions.disabled}
           onclick={() => reviewActions?.onSetStatus(point.status === "curated" ? "uncurated" : "curated")}
         >
-          <Bookmark data-icon="inline-start" fill={point.status === "curated" ? "currentColor" : "none"} aria-hidden="true" />
+          {#if reviewActions.pending === "curate"}
+            <Spinner data-icon="inline-start" aria-label="正在更新沉淀状态" />
+          {:else}
+            <Bookmark data-icon="inline-start" fill={point.status === "curated" ? "currentColor" : "none"} aria-hidden="true" />
+          {/if}
           {point.status === "curated" ? "取消沉淀" : "沉淀"}
         </Button>
         {#if reviewActions.onMerge}
@@ -99,7 +105,7 @@
           disabled={reviewActions.disabled || reviewActions.sending}
           onclick={reviewActions.onDelete}
         >
-          <Trash2 data-icon="inline-start" aria-hidden="true" />
+          {#if reviewActions.pending === "delete"}<Spinner data-icon="inline-start" aria-label="正在删除" />{:else}<Trash2 data-icon="inline-start" aria-hidden="true" />{/if}
           删除
         </Button>
       </div>
@@ -111,7 +117,7 @@
         disabled={reviewActions.disabled || (point.status !== "pending" && !reviewActions.onNext)}
         onclick={() => point.status === "pending" ? reviewActions?.onSetStatus("uncurated") : reviewActions?.onNext?.()}
       >
-        <SkipForward data-icon="inline-start" aria-hidden="true" />
+        {#if reviewActions.pending === "skip"}<Spinner data-icon="inline-start" aria-label="正在跳过" />{:else}<SkipForward data-icon="inline-start" aria-hidden="true" />{/if}
         {point.status === "pending" ? "跳过" : "下一张"}
       </Button>
     </div>

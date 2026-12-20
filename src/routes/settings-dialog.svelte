@@ -3,6 +3,7 @@
   import * as Dialog from "#lib/components/ui/dialog/index.js";
   import * as Select from "#lib/components/ui/select/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
+  import { Spinner } from "#lib/components/ui/spinner/index.js";
   import * as InputGroup from "#lib/components/ui/input-group/index.js";
   import { Separator } from "#lib/components/ui/separator/index.js";
   import type { SettingsView } from "#lib/types.js";
@@ -19,6 +20,8 @@
     onThemeChange,
     settings,
     busy,
+    saving,
+    clearing,
     onSave,
     onClear,
   }: {
@@ -27,6 +30,8 @@
     onThemeChange: (theme: string) => void;
     settings: SettingsView | null;
     busy: boolean;
+    saving: boolean;
+    clearing: boolean;
     onSave: (apiKey: string) => Promise<boolean>;
     onClear: () => Promise<boolean>;
   } = $props();
@@ -62,7 +67,7 @@
     if (next) feedback = "";
   }}
 >
-  <Dialog.Content class="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
+  <Dialog.Content class="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg" showCloseButton={!saving && !clearing} escapeKeydownBehavior={saving || clearing ? "ignore" : "close"} interactOutsideBehavior={saving || clearing ? "ignore" : "close"}>
     <Dialog.Header>
       <Dialog.Title>设置</Dialog.Title>
       <Dialog.Description class="sr-only">调整外观和模型配置</Dialog.Description>
@@ -143,13 +148,15 @@
         <div>
           {#if settings?.has_saved_gemini_api_key}
             <Button type="button" variant="outline" disabled={busy} onclick={handleClear}>
-              清除已保存
+              {#if clearing}<Spinner data-icon="inline-start" /> 正在清除{:else}清除已保存{/if}
             </Button>
           {/if}
         </div>
         <div class="flex items-center justify-end gap-2">
-          <Button type="button" variant="ghost" onclick={() => (open = false)}>关闭</Button>
-          <Button type="submit" disabled={busy || !apiKeyInput.trim()}>保存 API Key</Button>
+          <Button type="button" variant="ghost" disabled={saving || clearing} onclick={() => (open = false)}>关闭</Button>
+          <Button type="submit" disabled={busy || !apiKeyInput.trim()}>
+            {#if saving}<Spinner data-icon="inline-start" /> 正在保存{:else}保存 API Key{/if}
+          </Button>
         </div>
       </Dialog.Footer>
     </form>

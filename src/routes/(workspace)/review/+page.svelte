@@ -17,7 +17,7 @@
     else void goto("/knowledge", { replaceState: true });
   }
   onMount(() => {
-    if (!workspace.busy) void workspace.refreshPoints().catch((error) => (workspace.notice = String(error)));
+    if (!workspace.busy) void workspace.refreshPoints().catch((error) => workspace.reportError(error));
     return () => setMergeOpen(false);
   });
 </script>
@@ -28,7 +28,7 @@
       onBack={back}
       onPointUpdated={(point) => workspace.handlePointUpdated(point)}
       onPointsChanged={(changes) => workspace.handlePointsChanged(changes)}
-      onError={(message) => (workspace.notice = message)}
+      onError={(message) => workspace.reportError(message)}
       onMergeOpenChange={setMergeOpen} />
   {/key}
 {:else}

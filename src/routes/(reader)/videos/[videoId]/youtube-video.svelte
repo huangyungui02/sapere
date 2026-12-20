@@ -1,6 +1,7 @@
 <script lang="ts">
   import { snapshot } from "$app/navigation";
   import { Play } from "@lucide/svelte";
+  import { Spinner } from "#lib/components/ui/spinner/index.js";
   import ReaderLayout from "../../reader-layout.svelte";
   import type { GeminiModelInfo, YoutubeVideo } from "#lib/types.js";
   import type { ReaderAnnotations } from "../../reader-annotations.js";
@@ -16,6 +17,7 @@
 
   let thumbnailFailed = $state(false);
   let playerUrl = $state<string | null>(null);
+  const loadingPlayer = $derived(annotations.pending?.kind === "load-player");
   snapshot({ id: "video-player", capture: () => playerUrl, restore: (url) => (playerUrl = url) });
 </script>
 
@@ -27,6 +29,7 @@
   media={{
     segments: video.transcript,
     busy,
+    progress: annotations.pending?.kind === "extract-transcript" ? annotations.pending.message : null,
     onExtract: () => onExtractTranscript(video.video_id),
   }}
 >
@@ -44,8 +47,8 @@
       <button
         type="button"
         class="group relative grid aspect-video min-h-[200px] w-full place-items-center overflow-hidden rounded-lg border bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50"
-        aria-label="在 Sapere 中播放"
-        title="在 Sapere 中播放"
+        aria-label={loadingPlayer ? "正在加载播放器" : "在 Sapere 中播放"}
+        title={loadingPlayer ? "正在加载播放器" : "在 Sapere 中播放"}
         disabled={busy}
         onclick={async () => (playerUrl = await onPlay(video.video_id))}
       >
@@ -58,7 +61,7 @@
           />
         {/if}
         <span class="relative grid size-14 place-items-center rounded-full bg-primary text-primary-foreground shadow-md transition-transform group-hover:scale-105">
-          <Play class="ml-0.5 size-6" fill="currentColor" aria-hidden="true" />
+          {#if loadingPlayer}<Spinner class="size-6" />{:else}<Play class="ml-0.5 size-6" fill="currentColor" aria-hidden="true" />{/if}
         </span>
       </button>
     {/if}

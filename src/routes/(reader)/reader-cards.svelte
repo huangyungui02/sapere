@@ -2,6 +2,7 @@
   import { Plus, Sparkles, Bookmark, Trash2, ListChecks, Check, Play } from "@lucide/svelte";
   import { tick } from "svelte";
   import { Button } from "#lib/components/ui/button/index.js";
+  import { Spinner } from "#lib/components/ui/spinner/index.js";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
   import * as Select from "#lib/components/ui/select/index.js";
   import { Textarea } from "#lib/components/ui/textarea/index.js";
@@ -20,6 +21,10 @@
   let selecting = $state(false);
   let selectedIds = $state<string[]>([]);
   let confirmDelete = $state(false);
+  const saving = $derived(annotations.pending?.kind === "add-point");
+  const extracting = $derived(annotations.pending?.kind === "extract-points");
+  const updatingStatus = $derived(annotations.pending?.kind === "set-points-status");
+  const deleting = $derived(annotations.pending?.kind === "delete-points");
   const filters: { value: PointFilter; label: string }[] = [
     { value: "all", label: "全部" },
     { value: "pending", label: "待回顾" },
@@ -71,8 +76,10 @@
 
   async function deleteSelected() {
     if (!selectedPoints.length || annotations.busy) return;
-    confirmDelete = false;
-    if (await annotations.onDeletePoints(selectedPoints.map((point) => point.point_id))) endSelection();
+    if (await annotations.onDeletePoints(selectedPoints.map((point) => point.point_id))) {
+      confirmDelete = false;
+      endSelection();
+    }
   }
 
   async function openEditor() {
@@ -94,7 +101,11 @@
   {#if selecting}
     <div class="-m-0.5 flex items-center gap-2 overflow-x-auto p-0.5">
       <Button variant="outline" size="sm" disabled={annotations.busy || !pointsToCurate.length} aria-label="沉淀" title="沉淀" onclick={curateSelected}>
-        <Bookmark data-icon="inline-start" aria-hidden="true" />
+        {#if updatingStatus}
+          <Spinner data-icon="inline-start" aria-label="正在沉淀" />
+        {:else}
+          <Bookmark data-icon="inline-start" aria-hidden="true" />
+        {/if}
         <span class="hidden @[18rem]:inline">沉淀</span>
       </Button>
       <Button variant="outline" size="sm" disabled={annotations.busy || !selectedPoints.length} aria-label="删除" title="删除" onclick={() => (confirmDelete = true)}>
@@ -131,9 +142,13 @@
         <span class="hidden @[21rem]:inline">回顾</span>
       </Button>
       {#if !annotations.points.length}
-        <Button variant="outline" size="sm" disabled={annotations.busy || !canExtract} aria-label="AI 提取" title="AI 提取" onclick={annotations.onExtractPoints}>
-          <Sparkles data-icon="inline-start" aria-hidden="true" />
-          <span class="hidden @[21rem]:inline">AI 提取</span>
+        <Button variant="outline" size="sm" disabled={annotations.busy || !canExtract} aria-label={extracting ? "正在提取知识卡片" : "AI 提取"} title="AI 提取" onclick={annotations.onExtractPoints}>
+          {#if extracting}
+            <Spinner data-icon="inline-start" aria-label="正在提取" />
+          {:else}
+            <Sparkles data-icon="inline-start" aria-hidden="true" />
+          {/if}
+          <span class="hidden @[21rem]:inline">{extracting ? "提取中" : "AI 提取"}</span>
         </Button>
       {/if}
       <Button variant="outline" size="sm" disabled={annotations.busy} aria-label="手动添加" title="手动添加" aria-expanded={open} aria-controls={open ? editorId : undefined} onclick={openEditor}>
@@ -156,7 +171,9 @@
       <Textarea bind:ref={editor} bind:value={content} aria-label="知识卡片内容" placeholder="输入知识卡片内容…" rows={5} disabled={annotations.busy} />
       <div class="flex justify-end gap-2">
         <Button variant="ghost" size="sm" disabled={annotations.busy} onclick={() => (open = false)}>取消</Button>
-        <Button type="submit" size="sm" disabled={annotations.busy || !content.trim()}>保存</Button>
+        <Button type="submit" size="sm" disabled={annotations.busy || !content.trim()}>
+          {#if saving}<Spinner data-icon="inline-start" /> 正在保存{:else}保存{/if}
+        </Button>
       </div>
     </form>
   {/if}
@@ -170,6 +187,7 @@
     {@const curated = point.status === "curated"}
     {@const merged = Boolean(point.merged_into)}
     {@const selected = selecting && !merged && selectedIds.includes(point.point_id)}
+    {@const processingPoint = annotations.pending?.pointIds?.includes(point.point_id)}
     {@const selectionId = `${editorId}-${point.point_id}`}
     {@const contentId = `${selectionId}-content`}
     <article class={[
@@ -199,7 +217,11 @@
           disabled={annotations.busy || merged || selecting}
           onclick={() => annotations.onSetPointsStatus([point.point_id], curated ? "uncurated" : "curated")}
         >
-          <Bookmark class="size-3.5" data-icon="inline-start" fill={curated ? "currentColor" : "none"} aria-hidden="true" />
+          {#if !selecting && updatingStatus && processingPoint}
+            <Spinner data-icon="inline-start" aria-label="正在更新沉淀状态" />
+          {:else}
+            <Bookmark class="size-3.5" data-icon="inline-start" fill={curated ? "currentColor" : "none"} aria-hidden="true" />
+          {/if}
           {curated ? "已沉淀" : "沉淀"}
         </Button>
         <Button
@@ -211,7 +233,11 @@
           disabled={annotations.busy || merged || selecting}
           onclick={() => annotations.onDeletePoints([point.point_id])}
         >
-          <Trash2 class="size-3.5" aria-hidden="true" />
+          {#if !selecting && deleting && processingPoint}
+            <Spinner aria-label="正在删除" />
+          {:else}
+            <Trash2 class="size-3.5" aria-hidden="true" />
+          {/if}
         </Button>
       </div>
       {#if selecting && !merged}
@@ -224,14 +250,16 @@
 </div>
 
 <Dialog.Root bind:open={confirmDelete}>
-  <Dialog.Content showCloseButton={false}>
+  <Dialog.Content showCloseButton={false} escapeKeydownBehavior={deleting ? "ignore" : "close"} interactOutsideBehavior={deleting ? "ignore" : "close"}>
     <Dialog.Header>
-      <Dialog.Title>删除 {selectedPoints.length} 张知识卡片？</Dialog.Title>
+      <Dialog.Title>删除 {deleting ? annotations.pending?.pointIds?.length ?? selectedPoints.length : selectedPoints.length} 张知识卡片？</Dialog.Title>
       <Dialog.Description>所选知识卡片将从知识库中永久删除。</Dialog.Description>
     </Dialog.Header>
     <Dialog.Footer>
-      <Button variant="outline" onclick={() => (confirmDelete = false)}>取消</Button>
-      <Button variant="destructive" disabled={annotations.busy || !selectedPoints.length} onclick={deleteSelected}>删除</Button>
+      <Button variant="outline" disabled={annotations.busy} onclick={() => (confirmDelete = false)}>取消</Button>
+      <Button variant="destructive" disabled={annotations.busy || !selectedPoints.length} onclick={deleteSelected}>
+        {#if deleting}<Spinner data-icon="inline-start" /> 正在删除{:else}删除{/if}
+      </Button>
     </Dialog.Footer>
   </Dialog.Content>
 </Dialog.Root>
