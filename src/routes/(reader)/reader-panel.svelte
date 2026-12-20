@@ -3,9 +3,10 @@
   import { Tabs } from "bits-ui";
   import { tick, untrack } from "svelte";
   import { snapshot } from "$app/navigation";
-  import TranscriptPane from "#lib/components/transcript-pane.svelte";
+  import TranscriptPane from "./transcript-pane.svelte";
   import { Button } from "#lib/components/ui/button/index.js";
-  import type { ContentChatSource, GeminiModelInfo, TranscriptSegment, ReaderAnnotations, PointFilter } from "#lib/types.js";
+  import type { ContentChatSource, GeminiModelInfo, TranscriptSegment } from "#lib/types.js";
+  import type { ReaderAnnotations, PointFilter } from "./reader-annotations.js";
   import ContentChat from "./content-chat.svelte";
   import ReaderCards from "./reader-cards.svelte";
   import ReaderPanelToggle from "./reader-panel-toggle.svelte";

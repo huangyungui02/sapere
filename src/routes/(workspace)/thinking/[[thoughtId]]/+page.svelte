@@ -1,20 +1,36 @@
 <script lang="ts">
-  import { snapshot } from "$app/navigation";
-  import { tick } from "svelte";
+  import { snapshot, goto } from "$app/navigation";
+  import { tick, untrack } from "svelte";
+  import { page } from "$app/state";
+  import { getWorkspaceContext } from "#lib/workspace/workspace-context.js";
+  import { openReview } from "#lib/review-navigation.js";
   import ChatConversation from "#lib/components/chat-conversation.svelte";
   import ChatInput from "#lib/components/chat-input.svelte";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Spinner } from "#lib/components/ui/spinner/index.js";
   import { SvelteSet } from "svelte/reactivity";
   import ThoughtSearches from "./thought-searches.svelte";
-  import type { GeminiModelInfo } from "#lib/types.js";
-  import type { ThinkingWorkspace } from "./thinking-workspace.svelte.js";
 
-  let { thinking, models, onPoint }: {
-    thinking: ThinkingWorkspace;
-    models: GeminiModelInfo[];
-    onPoint: (id: string) => void;
-  } = $props();
+  const id = $derived(page.params.thoughtId ?? null);
+  const { workspace, thinking } = getWorkspaceContext();
+  const models = $derived(workspace.geminiModels);
+  $effect.pre(() => { const selected = id; untrack(() => thinking.select(selected)); });
+  $effect(() => {
+    if (id && thinking.loaded && !thinking.sessions.some((thought) => thought.thought_id === id)) {
+      void goto("/thinking", { replaceState: true });
+    }
+  });
+  function onPoint(id: string) {
+    let point = workspace.points.find((item) => item.point_id === id);
+    const visited = new Set<string>();
+    while (point?.merged_into && !visited.has(point.point_id)) {
+      visited.add(point.point_id);
+      const target = point.merged_into;
+      point = workspace.points.find((item) => item.point_id === target);
+    }
+    if (!point || point.merged_into) { workspace.notice = "这条知识卡片已不在知识库中。"; return; }
+    openReview({ pointId: point.point_id });
+  }
 
   let scrollArea = $state<HTMLDivElement>();
   let followConversation = true;
@@ -116,7 +132,9 @@
         showQuickPrompts={false}
         sending={thinking.streaming}
         busy={thinking.sending || thinking.mutating}
-        onSend={(text, model, level) => void thinking.send(text, model, level)}
+        onSend={(text, model, level) => void thinking.send(text, model, level, (thoughtId) => {
+          if (page.url.pathname === "/thinking") void goto(`/thinking/${encodeURIComponent(thoughtId)}`, { replaceState: true });
+        })}
       />
     </div>
   {/if}

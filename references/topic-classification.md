@@ -27,4 +27,4 @@
 
 主题归属、向量汇总和分类数据修订号在同一事务中更新。智能分类使用快照在后台计算，提交时校验修订号；快照过期时重新计算一次。最近成功分类的修订号与算法版本均一致时，提示「知识分类已是最新」。
 
-[主题数据库逻辑](../src-tauri/src/database/topics/mod.rs) · [智能分类](../src-tauri/src/database/topics/classification.rs) · [向量算法](../src-tauri/src/database/topics/vectors.rs) · [知识库界面](../src/lib/features/knowledge/knowledge-home.svelte)
+[主题数据库逻辑](../src-tauri/src/database/topics/mod.rs) · [智能分类](../src-tauri/src/database/topics/classification.rs) · [向量算法](../src-tauri/src/database/topics/vectors.rs) · [知识库界面](../src/routes/%28workspace%29/knowledge/+page.svelte)

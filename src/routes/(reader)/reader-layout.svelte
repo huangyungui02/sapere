@@ -2,9 +2,10 @@
   import { tick, type ComponentProps, type Snippet } from "svelte";
   import { snapshot } from "$app/navigation";
   import { MediaQuery } from "svelte/reactivity";
-  import ReaderPanel from "#lib/features/content-chat/reader-panel.svelte";
-  import ReaderSummary from "#lib/features/content-chat/reader-summary.svelte";
-  import type { ContentChatSource, GeminiModelInfo, ReaderAnnotations } from "#lib/types.js";
+  import ReaderPanel from "./reader-panel.svelte";
+  import ReaderSummary from "./reader-summary.svelte";
+  import type { ContentChatSource, GeminiModelInfo } from "#lib/types.js";
+  import type { ReaderAnnotations } from "./reader-annotations.js";
 
   let {
     title,

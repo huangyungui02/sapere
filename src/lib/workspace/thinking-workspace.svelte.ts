@@ -1,5 +1,3 @@
-import { goto } from "$app/navigation";
-import { page } from "$app/state";
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import type { ThoughtChatEvent, ThoughtSearch, ThinkingLevel, Thought } from "#lib/types.js";
 
@@ -87,7 +85,10 @@ export class ThinkingWorkspace {
     }
   }
 
-  async send(message: string, model: string | null, thinkingLevel: ThinkingLevel | null) {
+  async send(
+    message: string, model: string | null, thinkingLevel: ThinkingLevel | null,
+    onCreated: (id: string) => void,
+  ) {
     if (!this.loaded || this.sending || this.mutating) return;
     let id = this.activeId;
     this.error = "";
@@ -104,9 +105,7 @@ export class ThinkingWorkspace {
         this.update(thought);
         if (this.activeId === null) this.activeId = id;
         this.drafts.delete(null);
-        if (page.url.pathname === "/thinking") {
-          void goto(`/thinking/${encodeURIComponent(id)}`, { replaceState: true });
-        }
+        onCreated(id);
       }
       this.sendingId = id;
       this.creating = false;

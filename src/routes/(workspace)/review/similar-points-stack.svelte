@@ -3,7 +3,7 @@
   import { fly, slide } from "svelte/transition";
   import { ChevronDown, ChevronUp } from "@lucide/svelte";
   import { Button } from "#lib/components/ui/button/index.js";
-  import PointSourceLabel from "#lib/features/point-review/point-source-label.svelte";
+  import PointSourceLabel from "../point-source-label.svelte";
   import type { PointItem } from "#lib/types.js";
 
   export type SimilarPointCard = {

@@ -59,7 +59,7 @@ export type SettingsView = {
 };
 
 export type PointStatus = "pending" | "curated" | "uncurated";
-export type PointFilter = "all" | PointStatus;
+export type DeleteTarget = { kind: "book" | "podcast" | "episode" | "youtube"; id: string; title: string };
 export type PointRetention = "keep_all" | "keep_curated" | "delete_all";
 export type MergedPointDeletion = "restore" | "delete_all";
 
@@ -197,16 +197,4 @@ export type Thought = {
   messages: PointMessage[];
   searches: ThoughtSearch[][];
   updated_at: number;
-};
-
-export type ReaderAnnotations = {
-  summary: string | null;
-  points: PointItem[];
-  busy: boolean;
-  onReview: () => void;
-  onGenerateSummary: () => Promise<boolean>;
-  onExtractPoints: () => Promise<boolean>;
-  onAddPoint: (content: string) => Promise<boolean>;
-  onSetPointsStatus: (pointIds: string[], status: PointStatus) => Promise<boolean>;
-  onDeletePoints: (pointIds: string[]) => Promise<boolean>;
 };

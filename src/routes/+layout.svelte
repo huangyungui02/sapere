@@ -2,32 +2,31 @@
   import "./layout.css";
   import { onMount } from "svelte";
   import { beforeNavigate } from "$app/navigation";
-  import AddLinkDialog from "#lib/components/add-link-dialog.svelte";
-  import DeleteConfirmDialog, { type DeleteTarget } from "#lib/components/delete-confirm-dialog.svelte";
-  import StatusToast from "#lib/components/status-toast.svelte";
-  import SettingsDialog from "#lib/features/settings/settings-dialog.svelte";
-  import { LibraryWorkspace } from "#lib/features/library/workspace.svelte.js";
-  import { ThinkingWorkspace } from "#lib/features/thinking/thinking-workspace.svelte.js";
-  import { setWorkspaceContext } from "#lib/features/library/workspace-context.js";
-  import type { PointRetention } from "#lib/types.js";
+  import DeleteConfirmDialog from "./delete-confirm-dialog.svelte";
+  import StatusToast from "./status-toast.svelte";
+  import SettingsDialog from "./settings-dialog.svelte";
+  import { LibraryWorkspace } from "#lib/workspace/workspace.svelte.js";
+  import { ThinkingWorkspace } from "#lib/workspace/thinking-workspace.svelte.js";
+  import { setWorkspaceContext } from "#lib/workspace/workspace-context.js";
+  import type { DeleteTarget, PointRetention } from "#lib/types.js";
 
   let { children } = $props();
   const workspace = new LibraryWorkspace();
   const thinking = new ThinkingWorkspace();
   const themeStorageKey = "sapere-theme";
-  let linkDialogOpen = $state(false);
-  let linkSource = $state<"podcast" | "youtube">("podcast");
   let settingsDialogOpen = $state(false);
   let theme = $state("light");
   let systemDark = $state(false);
   let deleteTarget = $state<DeleteTarget | null>(null);
-  let epubPicker: HTMLInputElement;
+  let onDeleted: (() => void | Promise<void>) | undefined;
 
   setWorkspaceContext({
     workspace, thinking,
     openSettings: () => (settingsDialogOpen = true),
-    requestDelete: (target) => (deleteTarget = target),
-    openLinkDialog, triggerImportEpub,
+    requestDelete: (target, callback) => {
+      deleteTarget = target;
+      onDeleted = callback;
+    },
   });
 
   beforeNavigate(({ cancel, willUnload }) => {
@@ -68,27 +67,18 @@
     }
   }
 
-  function openLinkDialog(source: "podcast" | "youtube") {
-    linkSource = source;
-    linkDialogOpen = true;
-  }
-
-  function triggerImportEpub() {
-    if (!workspace.busy) epubPicker.click();
-  }
-
-  async function chooseEpub(event: Event) {
-    const picker = event.currentTarget as HTMLInputElement;
-    const file = picker.files?.[0];
-    picker.value = "";
-    if (!file) return;
-    await workspace.importEpub(file);
-  }
-
   async function confirmDelete(target: DeleteTarget, pointRetention: PointRetention) {
     if (workspace.busy) return;
     deleteTarget = null;
-    await workspace.confirmDeleteTarget(target, pointRetention);
+    const callback = onDeleted;
+    onDeleted = undefined;
+    if (await workspace.deleteTarget(target, pointRetention)) {
+      try {
+        await callback?.();
+      } catch (error) {
+        workspace.notice = String(error);
+      }
+    }
   }
 
   function handleWindowContextMenu(event: MouseEvent) {
@@ -109,17 +99,8 @@
 <svelte:window oncontextmenu={handleWindowContextMenu} />
 
 <main class="flex h-dvh min-w-0 flex-col overflow-hidden bg-background">
-  <input bind:this={epubPicker} type="file" accept=".epub,application/epub+zip" hidden disabled={workspace.busy} onchange={chooseEpub} />
   {@render children()}
 </main>
-
-<AddLinkDialog
-  bind:open={linkDialogOpen}
-  source={linkSource}
-  busy={workspace.busy}
-  onSubmit={(url) =>
-    linkSource === "youtube" ? workspace.loadYoutube({ url }) : workspace.loadPodcast({ url })}
-/>
 
 <SettingsDialog
   bind:open={settingsDialogOpen}

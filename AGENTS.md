@@ -25,8 +25,9 @@ Sapere 是本地优先的个人知识库。当前支持 EPUB 章节切分、Mark
 ## 前端代码约定
 
 - `src/lib/components/ui/` 存放 shadcn-svelte 组件。
-- `src/lib/components/` 存放跨功能复用的公用组件。
-- `src/lib/features/<feature>/` 按功能组织目录（例如 `src/lib/features/point-review/`），可存放仅属于该功能的 `.svelte` 组件、`.svelte.ts` 状态模块及 `.ts` 文件。
+- `src/routes/` 按 SvelteKit 路由组织页面。页面专用的 `.svelte` 组件、`.svelte.ts` 状态模块和 `.ts` 文件与路由文件放在同一目录。
+- 同一路由组内复用的代码放在最近的共同父目录。应用布局专用的组件放在 `src/routes/` 下。
+- `src/lib/` 存放跨路由组复用的代码及应用级共享状态，其中 `src/lib/components/` 存放公用组件，`src/lib/workspace/` 管理跨页面共享的数据和后台操作。公用代码不得依赖具体路由的内部模块。
 - 前端代码文件长度不得超过 500 行，超过时必须拆分重构。
 
 ## UI 约定

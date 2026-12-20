@@ -1,17 +1,17 @@
 <script lang="ts">
   import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
   import { tick, untrack } from "svelte";
-  import DeleteMergedPointDialog from "#lib/features/point-review/delete-merged-point-dialog.svelte";
-  import PointCard from "#lib/features/point-review/point-card.svelte";
+  import DeleteMergedPointDialog from "./delete-merged-point-dialog.svelte";
+  import PointCard from "./point-card.svelte";
   import ChatInput from "#lib/components/chat-input.svelte";
   import ChatConversation from "#lib/components/chat-conversation.svelte";
-  import PointMergePane from "#lib/features/point-review/point-merge-pane.svelte";
-  import PointReviewEmpty from "#lib/features/point-review/point-review-empty.svelte";
-  import PointReviewHeader from "#lib/features/point-review/point-review-header.svelte";
-  import PointSourcePane from "#lib/features/point-review/point-source-pane.svelte";
+  import PointMergePane from "./point-merge-pane.svelte";
+  import PointReviewEmpty from "./point-review-empty.svelte";
+  import PointReviewHeader from "./point-review-header.svelte";
+  import PointSourcePane from "./point-source-pane.svelte";
   import SimilarPointsStack, {
     type SimilarPointCard,
-  } from "#lib/features/point-review/similar-points-stack.svelte";
+  } from "./similar-points-stack.svelte";
   import type {
     GeminiModelInfo,
     PointChanges,

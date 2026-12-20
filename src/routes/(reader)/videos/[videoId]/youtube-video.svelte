@@ -1,8 +1,9 @@
 <script lang="ts">
   import { snapshot } from "$app/navigation";
   import { Play } from "@lucide/svelte";
-  import ReaderLayout from "#lib/components/reader-layout.svelte";
-  import type { GeminiModelInfo, YoutubeVideo, ReaderAnnotations } from "#lib/types.js";
+  import ReaderLayout from "../../reader-layout.svelte";
+  import type { GeminiModelInfo, YoutubeVideo } from "#lib/types.js";
+  import type { ReaderAnnotations } from "../../reader-annotations.js";
 
   let { video, models, busy, annotations, onPlay, onExtractTranscript }: {
     video: YoutubeVideo;

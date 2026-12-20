@@ -1,10 +1,10 @@
 <script lang="ts">
   import { X } from "@lucide/svelte";
-  import PointSourceLabel from "#lib/features/point-review/point-source-label.svelte";
+  import PointSourceLabel from "../point-source-label.svelte";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Spinner } from "#lib/components/ui/spinner/index.js";
   import { formatTimestamp } from "#lib/format-timestamp.js";
-  import { renderMarkdown } from "#lib/features/markdown/render-markdown.js";
+  import { renderMarkdown } from "#lib/markdown/render-markdown.js";
   import type { PointItem, PointSource } from "#lib/types.js";
 
   let {

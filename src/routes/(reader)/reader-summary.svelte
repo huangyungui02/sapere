@@ -2,8 +2,8 @@
   import { AlignLeft, ChevronRight, Sparkles } from "@lucide/svelte";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Spinner } from "#lib/components/ui/spinner/index.js";
-  import { renderMarkdown } from "#lib/features/markdown/render-markdown.js";
-  import type { ReaderAnnotations } from "#lib/types.js";
+  import { renderMarkdown } from "#lib/markdown/render-markdown.js";
+  import type { ReaderAnnotations } from "./reader-annotations.js";
 
   let { annotations, canGenerate }: {
     annotations: ReaderAnnotations;

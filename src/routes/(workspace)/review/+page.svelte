@@ -3,10 +3,10 @@
   import { page } from "$app/state";
   import { ArrowLeft } from "@lucide/svelte";
   import { Button } from "#lib/components/ui/button/index.js";
-  import { getWorkspaceContext } from "#lib/features/library/workspace-context.js";
-  import { getReviewLayout } from "#lib/features/point-review/review-layout.js";
-  import PointReview from "#lib/features/point-review/point-review.svelte";
-  import { reviewPointIds } from "#lib/features/point-review/review-navigation.js";
+  import { getWorkspaceContext } from "#lib/workspace/workspace-context.js";
+  import { getReviewLayout } from "../review-layout.js";
+  import PointReview from "./point-review.svelte";
+  import { reviewPointIds } from "./review-scope.js";
   import { onMount } from "svelte";
   const { workspace } = getWorkspaceContext();
   const { setMergeOpen } = getReviewLayout();

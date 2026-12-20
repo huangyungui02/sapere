@@ -1,7 +1,8 @@
 <script lang="ts">
-  import ReaderLayout from "#lib/components/reader-layout.svelte";
-  import { renderMarkdown } from "#lib/features/markdown/render-markdown.js";
-  import type { BookPreview, GeminiModelInfo, ReaderAnnotations } from "#lib/types.js";
+  import ReaderLayout from "../../../reader-layout.svelte";
+  import { renderMarkdown } from "#lib/markdown/render-markdown.js";
+  import type { BookPreview, GeminiModelInfo } from "#lib/types.js";
+  import type { ReaderAnnotations } from "../../../reader-annotations.js";
 
   let {
     book,

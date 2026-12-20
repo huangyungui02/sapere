@@ -1,9 +1,7 @@
 <script lang="ts">
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
-  import type { PointRetention } from "#lib/types.js";
-
-  export type DeleteTarget = { kind: "book" | "podcast" | "episode" | "youtube"; id: string; title: string };
+  import type { DeleteTarget, PointRetention } from "#lib/types.js";
 
   let {
     target = $bindable<DeleteTarget | null>(null),

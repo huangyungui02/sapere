@@ -5,7 +5,7 @@
   import * as Dialog from "#lib/components/ui/dialog/index.js";
   import * as Select from "#lib/components/ui/select/index.js";
   import { Textarea } from "#lib/components/ui/textarea/index.js";
-  import type { ReaderAnnotations, PointFilter } from "#lib/types.js";
+  import type { ReaderAnnotations, PointFilter } from "./reader-annotations.js";
 
   let { annotations, canExtract, filter = $bindable("all") }: {
     annotations: ReaderAnnotations;

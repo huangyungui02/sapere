@@ -1,9 +1,9 @@
 <script lang="ts">
   import { goto, afterNavigate } from "$app/navigation";
   import { page } from "$app/state";
-  import WorkspaceSidebar from "#lib/features/library/workspace-sidebar.svelte";
-  import { getWorkspaceContext } from "#lib/features/library/workspace-context.js";
-  import { setReviewLayout, type ReviewLayout } from "#lib/features/point-review/review-layout.js";
+  import WorkspaceSidebar from "./workspace-sidebar.svelte";
+  import { getWorkspaceContext } from "#lib/workspace/workspace-context.js";
+  import { setReviewLayout, type ReviewLayout } from "./review-layout.js";
 
   let { children } = $props();
   const { workspace, thinking, openSettings } = getWorkspaceContext();

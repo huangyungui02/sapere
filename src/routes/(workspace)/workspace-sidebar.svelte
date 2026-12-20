@@ -8,7 +8,7 @@
   import { Input } from "#lib/components/ui/input/index.js";
   import { Spinner } from "#lib/components/ui/spinner/index.js";
   import type { Thought } from "#lib/types.js";
-  import type { ThinkingWorkspace } from "#lib/features/thinking/thinking-workspace.svelte.js";
+  import type { ThinkingWorkspace } from "#lib/workspace/thinking-workspace.svelte.js";
 
   let {
     view, thinking, pendingCount, busy, inert = false, mobileOpen = $bindable(false),

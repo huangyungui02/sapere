@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Spinner } from "#lib/components/ui/spinner/index.js";
-  import ChatMarkdown from "#lib/features/markdown/chat-markdown.svelte";
+  import ChatMarkdown from "#lib/markdown/chat-markdown.svelte";
   import type { PointMessage } from "#lib/types.js";
   import type { Snippet } from "svelte";
 
