@@ -1,5 +1,6 @@
 <script lang="ts">
-  import type { ComponentProps, Snippet } from "svelte";
+  import { tick, type ComponentProps, type Snippet } from "svelte";
+  import { snapshot } from "$app/navigation";
   import { MediaQuery } from "svelte/reactivity";
   import ReaderPanel from "#lib/features/content-chat/reader-panel.svelte";
   import ReaderSummary from "#lib/features/content-chat/reader-summary.svelte";
@@ -30,6 +31,7 @@
   const desktop = new MediaQuery("(min-width: 64rem)", true);
   let desktopExpanded = $state(true);
   let mobileExpanded = $state(false);
+  let mobileReaderScroll = 0;
   const expanded = $derived(desktop.current ? desktopExpanded : mobileExpanded);
   const showingMobilePanel = $derived(Boolean(source && !desktop.current && expanded));
   const sourceKey = $derived(
@@ -40,11 +42,30 @@
   $effect.pre(() => {
     void sourceKey;
     mobileExpanded = false;
+    mobileReaderScroll = 0;
+  });
+
+  snapshot({
+    id: "reader-layout",
+    capture: () => ({ desktopExpanded, mobileExpanded, scroll: showingMobilePanel ? mobileReaderScroll : scrollArea?.scrollTop ?? 0 }),
+    restore: (value) => {
+      desktopExpanded = value.desktopExpanded;
+      mobileExpanded = value.mobileExpanded;
+      mobileReaderScroll = value.scroll;
+      if (!showingMobilePanel) void tick().then(() => scrollArea?.scrollTo(0, value.scroll));
+    },
   });
 
   function togglePanel() {
-    if (desktop.current) desktopExpanded = !desktopExpanded;
-    else mobileExpanded = !mobileExpanded;
+    if (desktop.current) {
+      desktopExpanded = !desktopExpanded;
+    } else if (mobileExpanded) {
+      mobileExpanded = false;
+      void tick().then(() => scrollArea?.scrollTo(0, mobileReaderScroll));
+    } else {
+      mobileReaderScroll = scrollArea?.scrollTop ?? 0;
+      mobileExpanded = true;
+    }
   }
 </script>
 

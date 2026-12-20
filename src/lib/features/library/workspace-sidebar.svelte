@@ -44,10 +44,14 @@
     actionError = "";
     try {
       const id = action.thought.thought_id;
+      const active = thinking.activeId === id;
       const done = action.kind === "rename"
         ? await thinking.rename(id, title)
         : await thinking.delete(id);
-      if (done) dialogOpen = false;
+      if (done) {
+        dialogOpen = false;
+        if (action.kind === "delete" && view === "thinking" && active) onNewThought();
+      }
     } catch (error) {
       actionError = String(error);
     }

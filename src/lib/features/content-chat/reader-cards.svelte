@@ -1,14 +1,16 @@
 <script lang="ts">
-  import { Plus, Sparkles, Bookmark, Trash2, ListChecks, Check } from "@lucide/svelte";
+  import { Plus, Sparkles, Bookmark, Trash2, ListChecks, Check, Layers } from "@lucide/svelte";
   import { tick } from "svelte";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
+  import * as Select from "#lib/components/ui/select/index.js";
   import { Textarea } from "#lib/components/ui/textarea/index.js";
-  import type { ReaderAnnotations } from "#lib/types.js";
+  import type { ReaderAnnotations, PointFilter } from "#lib/types.js";
 
-  let { annotations, canExtract }: {
+  let { annotations, canExtract, filter = $bindable("all") }: {
     annotations: ReaderAnnotations;
     canExtract: boolean;
+    filter?: PointFilter;
   } = $props();
 
   let open = $state(false);
@@ -18,7 +20,27 @@
   let selecting = $state(false);
   let selectedIds = $state<string[]>([]);
   let confirmDelete = $state(false);
-  const availablePoints = $derived(annotations.points.filter((point) => !point.merged_into));
+  const filters: { value: PointFilter; label: string }[] = [
+    { value: "all", label: "全部" },
+    { value: "pending", label: "待回顾" },
+    { value: "curated", label: "已沉淀" },
+    { value: "uncurated", label: "未沉淀" },
+  ];
+  const statusOrder = { pending: 0, curated: 1, uncurated: 2 };
+  const activePoints = $derived(annotations.points.filter((point) => !point.merged_into));
+  const visiblePoints = $derived(annotations.points
+    .filter((point) => filter === "all" || (!point.merged_into && point.status === filter))
+    .sort((a, b) => (a.merged_into ? 3 : statusOrder[a.status]) - (b.merged_into ? 3 : statusOrder[b.status]) || a.position - b.position));
+  const availablePoints = $derived(visiblePoints.filter((point) => !point.merged_into));
+  const pendingCount = $derived(activePoints.filter((point) => point.status === "pending").length);
+  const filterItems = $derived(filters.map((item) => ({
+    ...item, count: item.value === "all" ? annotations.points.length : activePoints.filter((point) => point.status === item.value).length,
+  })));
+
+  function selectFilter(value: string) {
+    filter = filters.find((item) => item.value === value)?.value ?? "all";
+    endSelection();
+  }
   const selectedPoints = $derived(availablePoints.filter((point) => selectedIds.includes(point.point_id)));
   const pointsToCurate = $derived(selectedPoints.filter((point) => point.status !== "curated"));
   const allSelected = $derived(availablePoints.length > 0 && selectedPoints.length === availablePoints.length);
@@ -70,6 +92,26 @@
 </script>
 
 <div class="flex flex-col gap-4 p-5 sm:px-8">
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <Select.Root type="single" value={filter} onValueChange={selectFilter}>
+      <Select.Trigger size="sm" aria-label="知识卡片分类">
+        {filterItems.find((item) => item.value === filter)?.label}
+        <span class="text-xs tabular-nums text-muted-foreground">{visiblePoints.length}</span>
+      </Select.Trigger>
+      <Select.Content>
+        {#each filterItems as item (item.value)}
+          <Select.Item value={item.value} label={item.label}>
+            <span class="flex-1">{item.label}</span>
+            <span class="text-xs tabular-nums text-muted-foreground">{item.count}</span>
+          </Select.Item>
+        {/each}
+      </Select.Content>
+    </Select.Root>
+    <Button variant="outline" size="sm" disabled={annotations.busy || selecting || !activePoints.length} onclick={annotations.onReview}>
+      <Layers data-icon="inline-start" aria-hidden="true" /> 开始回顾
+      {#if pendingCount}<span class="text-xs tabular-nums text-muted-foreground">{pendingCount}</span>{/if}
+    </Button>
+  </div>
   {#if selecting}
     <div class="-m-0.5 flex items-center gap-2 overflow-x-auto p-0.5">
       <Button variant="outline" size="sm" class="aria-pressed:bg-muted" disabled={annotations.busy || !availablePoints.length} aria-pressed={allSelected} title={allSelected ? "取消全选" : "全选"} onclick={toggleAll}>
@@ -122,7 +164,10 @@
   {#if !canExtract && !annotations.points.length && !selecting}
     <p class="text-sm text-muted-foreground">提取文字稿后即可使用 AI 提取。</p>
   {/if}
-  {#each annotations.points as point (point.point_id)}
+  {#if !visiblePoints.length && annotations.points.length}
+    <p class="text-sm text-muted-foreground">没有符合当前分类的知识卡片。</p>
+  {/if}
+  {#each visiblePoints as point (point.point_id)}
     {@const curated = point.status === "curated"}
     {@const merged = Boolean(point.merged_into)}
     {@const selected = selecting && !merged && selectedIds.includes(point.point_id)}
@@ -144,6 +189,8 @@
         {/if}
         {#if merged}
           <span class="mr-auto text-xs text-muted-foreground">已合并</span>
+        {:else if !selecting && !curated}
+          <span class="mr-auto text-xs text-muted-foreground">{point.status === "pending" ? "待回顾" : "未沉淀"}</span>
         {/if}
         <Button
           variant="ghost"

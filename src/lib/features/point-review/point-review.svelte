@@ -28,6 +28,7 @@
   let {
     points,
     initialPoint = null,
+    scope = () => true,
     models,
     busy,
     onPointUpdated,
@@ -37,6 +38,7 @@
   }: {
     points: PointItem[];
     initialPoint?: PointItem | null;
+    scope?: (point: PointItem) => boolean;
     models: GeminiModelInfo[];
     busy: boolean;
     onPointUpdated: (point: PointItem) => void;
@@ -59,7 +61,7 @@
   let mergedToDelete = $state<PointItem | null>(null);
   let scrollContainer = $state<HTMLElement>();
 
-  const availablePoints = $derived(points.filter((item) => !item.merged_into));
+  const availablePoints = $derived(points.filter((item) => !item.merged_into && scope(item)));
   const pointsById = $derived(new Map(points.map((item) => [item.point_id, item])));
   const counts = $derived.by(() => {
     let pending = 0;
@@ -87,7 +89,7 @@
   const currentPoint = $derived(currentIndex >= 0 ? filteredPoints[currentIndex] : null);
   const currentPointId = $derived(currentPoint?.point_id);
   const stackExpanded = $derived(currentPointId === expandedPointId);
-  const curatedCount = $derived(counts.curated);
+  const curatedCount = $derived(points.filter((item) => item.status === "curated" && !item.merged_into).length);
   const similarPoints = $derived(
     currentPointId && curatedCount && isTauri()
       ? invoke<SimilarPoint[] | null>("list_similar_points", { pointId: currentPointId })
@@ -445,7 +447,7 @@
       {/if}
     </div>
   {:else}
-    <PointReviewEmpty {activeTab} hasPoints={points.length > 0} />
+    <PointReviewEmpty {activeTab} hasPoints={availablePoints.length > 0} />
   {/if}
 </div>
 

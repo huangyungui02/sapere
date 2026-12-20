@@ -250,6 +250,71 @@ impl Library {
         .await
     }
 
+    pub(super) async fn append_curated_source_point(
+        &self,
+        source: RecordId,
+        content: String,
+        api_key: Option<String>,
+    ) -> Result<(), String> {
+        let embedding = point_embeddings(api_key, std::slice::from_ref(&content))
+            .await
+            .into_iter()
+            .next();
+        let _access = self.access.lock().await;
+        let existing: Vec<super::topics::TopicPoint> = self
+            .db
+            .query(
+                "SELECT id, topic, status, merged_into, is_merge, embedding FROM point
+             WHERE source = $source AND content = $content LIMIT 1;",
+            )
+            .bind(("source", source.clone()))
+            .bind(("content", content.clone()))
+            .await
+            .and_then(|mut response| response.take(0))
+            .map_err(database_error)?;
+        let existing = existing.into_iter().next();
+        if existing
+            .as_ref()
+            .is_some_and(|point| point.active() || point.merged_into.is_some())
+        {
+            return Ok(());
+        }
+        let embedding = existing
+            .as_ref()
+            .and_then(|point| point.embedding.clone())
+            .or(embedding);
+        let mut mutation = self.topic_mutation().await?;
+        let topic = mutation.match_embedding(embedding.as_deref());
+        mutation.add(topic.as_ref(), embedding.as_deref())?;
+        let timestamp = now_millis();
+        let record = existing.map(|point| point.id);
+        write_transaction(|| self.db.query(format!(
+            "BEGIN; {TOPIC_GUARD}
+             IF (SELECT VALUE id FROM ONLY $source) = NONE {{ THROW '这项资料已被删除。'; }};
+             IF $existing != NONE {{
+                 UPDATE $existing SET status = 'curated', reviewed_at = $timestamp,
+                     topic = $topic, embedding = $embedding RETURN NONE;
+             }} ELSE {{
+                 LET $last = SELECT position FROM point WHERE source = $source ORDER BY position DESC LIMIT 1;
+                 CREATE type::record('point', <string> rand::uuid()) SET
+                     source = $source, content = $content, embedding = $embedding,
+                     position = ($last[0].position ?? -1) + 1, status = 'curated',
+                     topic = $topic, created_at = $timestamp, reviewed_at = $timestamp, messages = [] RETURN NONE;
+             }};
+             {TOPIC_WRITE} COMMIT;"
+        ))
+        .bind(("source", source.clone()))
+        .bind(("content", content.clone()))
+        .bind(("existing", record.clone()))
+        .bind(("embedding", embedding.clone()))
+        .bind(("topic", topic.clone()))
+        .bind(("timestamp", timestamp))
+        .bind(("topic_revision", mutation.revision))
+        .bind(("topic_updates", mutation.updates()))
+        .bind(("topic_changed", mutation.dirty)))
+        .await
+    }
+
     pub async fn list_points(&self) -> Result<Vec<Point>, String> {
         let _access = self.access.lock().await;
         let mut points = self
@@ -757,6 +822,53 @@ mod tests {
 
     async fn offline(_: serde_json::Value) -> Result<ImportPlan, String> {
         Err("offline".into())
+    }
+
+    #[test]
+    fn manual_points_are_curated_and_duplicate_pending_points_are_promoted() {
+        let runtime = crate::application_runtime().unwrap();
+        runtime
+            .block_on(runtime.spawn(async {
+                let directory = tempfile::tempdir().unwrap();
+                let library = Library::open(directory.path(), false).await.unwrap();
+                let book = library
+                    .import(toc_fixture(false), "sample.epub".into(), offline)
+                    .await
+                    .unwrap();
+                let ids: Vec<RecordId> = library
+                    .db
+                    .query("SELECT VALUE id FROM chapter WHERE book = $book ORDER BY number;")
+                    .bind(("book", RecordId::new("book", book.book.book_id)))
+                    .await
+                    .unwrap()
+                    .take(0)
+                    .unwrap();
+                let source = ids[0].clone();
+                library
+                    .append_source_points(source.clone(), &["待回顾".into()], None)
+                    .await
+                    .unwrap();
+                library
+                    .append_curated_source_point(source.clone(), "手动添加".into(), None)
+                    .await
+                    .unwrap();
+                library
+                    .append_curated_source_point(source.clone(), "待回顾".into(), None)
+                    .await
+                    .unwrap();
+                library
+                    .append_curated_source_point(source, "手动添加".into(), None)
+                    .await
+                    .unwrap();
+                let points = library.list_points().await.unwrap();
+                assert_eq!(points.len(), 2);
+                assert!(
+                    points
+                        .iter()
+                        .all(|point| point.status == "curated" && point.reviewed_at.is_some())
+                );
+            }))
+            .unwrap();
     }
 
     #[test]

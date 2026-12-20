@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { snapshot } from "$app/navigation";
   import { Play } from "@lucide/svelte";
   import ReaderLayout from "#lib/components/reader-layout.svelte";
   import type { GeminiModelInfo, YoutubeVideo, ReaderAnnotations } from "#lib/types.js";
@@ -14,6 +15,7 @@
 
   let thumbnailFailed = $state(false);
   let playerUrl = $state<string | null>(null);
+  snapshot({ id: "video-player", capture: () => playerUrl, restore: (url) => (playerUrl = url) });
 </script>
 
 <ReaderLayout

@@ -7,7 +7,6 @@
 
   let {
     navigation,
-    reviewActive,
     settings,
     busy,
     inert = false,
@@ -15,7 +14,6 @@
     onOpenSettings,
   }: {
     navigation: ReaderNavigation | null;
-    reviewActive: boolean;
     settings: SettingsView | null;
     busy: boolean;
     inert?: boolean;
@@ -76,14 +74,14 @@
     >
       <ul class="flex flex-col gap-1">
         {#each navigation.items as item (item.id)}
-          {@const selected = !reviewActive && item.id === navigation.activeId}
+          {@const selected = item.id === navigation.activeId}
           <li>
             {#snippet itemButton()}
               <Button
                 variant={selected ? "secondary" : "ghost"}
                 class="h-auto w-full justify-start py-2 text-left whitespace-normal"
                 aria-current={selected ? "true" : undefined}
-                disabled={busy && navigation.kind !== "book"}
+                disabled={busy}
                 title={item.title}
                 onclick={item.select}
               >

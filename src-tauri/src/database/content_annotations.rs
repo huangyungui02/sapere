@@ -137,9 +137,9 @@ impl Library {
             return Err("请输入知识卡片内容。".into());
         }
         let record = self.content_chat_record(source).await?;
-        self.append_source_points(
+        self.append_curated_source_point(
             record,
-            &[content.to_owned()],
+            content.to_owned(),
             self.resolve_gemini_api_key().await.ok(),
         )
         .await

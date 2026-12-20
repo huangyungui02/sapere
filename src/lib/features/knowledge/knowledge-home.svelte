@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { snapshot } from "$app/navigation";
+  import { tick } from "svelte";
   import { Archive, BookmarkCheck, ChevronRight, Folder, Inbox, Layers, Search, Sparkles, X } from "@lucide/svelte";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Spinner } from "#lib/components/ui/spinner/index.js";
@@ -31,6 +33,7 @@
   ] as const;
 
   let listViewport: HTMLDivElement;
+  snapshot({ id: "knowledge-scroll", capture: () => listViewport?.scrollTop ?? 0, restore: (top) => { void tick().then(() => listViewport?.scrollTo(0, top)); } });
   const available = $derived(points.filter((point) => !point.merged_into));
   const counts = $derived({
     all: available.length,

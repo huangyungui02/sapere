@@ -59,6 +59,7 @@ export type SettingsView = {
 };
 
 export type PointStatus = "pending" | "curated" | "uncurated";
+export type PointFilter = "all" | PointStatus;
 export type PointRetention = "keep_all" | "keep_curated" | "delete_all";
 export type MergedPointDeletion = "restore" | "delete_all";
 
@@ -202,6 +203,7 @@ export type ReaderAnnotations = {
   summary: string | null;
   points: PointItem[];
   busy: boolean;
+  onReview: () => void;
   onGenerateSummary: () => Promise<boolean>;
   onExtractPoints: () => Promise<boolean>;
   onAddPoint: (content: string) => Promise<boolean>;

@@ -2,9 +2,10 @@
   import { FileText, GalleryVerticalEnd, Sparkles } from "@lucide/svelte";
   import { Tabs } from "bits-ui";
   import { tick, untrack } from "svelte";
+  import { snapshot } from "$app/navigation";
   import TranscriptPane from "#lib/components/transcript-pane.svelte";
   import { Button } from "#lib/components/ui/button/index.js";
-  import type { ContentChatSource, GeminiModelInfo, TranscriptSegment, ReaderAnnotations } from "#lib/types.js";
+  import type { ContentChatSource, GeminiModelInfo, TranscriptSegment, ReaderAnnotations, PointFilter } from "#lib/types.js";
   import ContentChat from "./content-chat.svelte";
   import ReaderCards from "./reader-cards.svelte";
   import ReaderPanelToggle from "./reader-panel-toggle.svelte";
@@ -25,15 +26,30 @@
   } = $props();
 
   const panelId = "reader-panel-content";
-  const label = $derived(media ? "文字稿、AI 对话与知识卡片" : "AI 对话与知识卡片");
+  const label = $derived(media ? "文字稿、知识卡片与 AI 对话" : "知识卡片与 AI 对话");
   const hasTranscript = $derived(Boolean(media?.segments?.length));
   const tabs = $derived([
     ...(media ? [{ value: "transcript", label: "文字稿", icon: FileText, disabled: false }] : []),
-    { value: "chat", label: "AI 对话", icon: Sparkles, disabled: Boolean(media && !hasTranscript) },
     { value: "points", label: "知识卡片", icon: GalleryVerticalEnd, disabled: false },
+    { value: "chat", label: "AI 对话", icon: Sparkles, disabled: Boolean(media && !hasTranscript) },
   ]);
-  let tab = $state(untrack(() => media ? "transcript" : "chat"));
-  let chatOpened = $state(untrack(() => !media));
+  let tab = $state(untrack(() => media ? "transcript" : "points"));
+  let chatOpened = $state(false);
+  let filter = $state<PointFilter>("all");
+  let pointsViewport = $state<HTMLElement | null>(null);
+  $effect.pre(() => {
+    void sourceKey;
+    filter = "all";
+  });
+  snapshot({
+    id: "reader-panel",
+    capture: () => ({ tab, filter, scroll: pointsViewport?.scrollTop ?? 0 }),
+    restore: (value) => {
+      selectTab(value.tab);
+      filter = value.filter;
+      void tick().then(() => pointsViewport?.scrollTo(0, value.scroll));
+    },
+  });
 
   function selectTab(value: string) {
     tab = value;
@@ -122,8 +138,8 @@
             <ContentChat {source} {models} visible={expanded && tab === "chat"} />
           {/if}
         </Tabs.Content>
-        <Tabs.Content value="points" tabindex={-1} class="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-          <ReaderCards {annotations} canExtract={!media || hasTranscript} />
+        <Tabs.Content value="points" bind:ref={pointsViewport} tabindex={-1} class="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+          <ReaderCards {annotations} canExtract={!media || hasTranscript} bind:filter />
         </Tabs.Content>
       {/key}
     </div>

@@ -5,23 +5,19 @@
 
   let {
     navigation,
-    reviewMode,
     busy,
     inert = false,
     onGoHome,
     onOpenSettings,
   }: {
     navigation: ReaderNavigation | null;
-    reviewMode: boolean;
     busy: boolean;
     inert?: boolean;
     onGoHome: () => void;
     onOpenSettings: () => void;
   } = $props();
 
-  const removal = $derived(!reviewMode
-    ? navigation?.items.find((item) => item.id === navigation?.activeId)?.removal
-    : undefined);
+  const removal = $derived(navigation?.items.find((item) => item.id === navigation?.activeId)?.removal);
 </script>
 
 <div class="flex shrink-0 flex-col gap-1.5 border-b bg-sidebar px-3 py-2 md:hidden" {inert}>
@@ -48,16 +44,13 @@
         <select
           aria-label={navigation.selectionLabel}
           class="h-8 min-w-0 flex-1 truncate rounded-md border border-input bg-background px-2 text-sm focus-visible:outline-2 focus-visible:outline-ring"
-          value={reviewMode ? "" : navigation.activeId}
-          disabled={busy && navigation.kind !== "book"}
+          value={navigation.activeId}
+          disabled={busy}
           onchange={(event) => {
             const id = event.currentTarget.value;
             navigation?.items.find((item) => item.id === id)?.select();
           }}
         >
-          {#if reviewMode}
-            <option value="" disabled>{navigation.selectionLabel}</option>
-          {/if}
           {#each navigation.items as item (item.id)}
             <option value={item.id}>{item.title}</option>
           {/each}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { snapshot } from "$app/navigation";
   import ReaderLayout from "#lib/components/reader-layout.svelte";
   import type { GeminiModelInfo, PodcastItem, ReaderAnnotations } from "#lib/types.js";
 
@@ -17,6 +18,14 @@
   } = $props();
   let playbackFailed = $state(false);
   let audioEl = $state<HTMLAudioElement>();
+  let resumeTime: number | null = null;
+  function restoreTime() {
+    if (audioEl && resumeTime !== null && audioEl.readyState > 0) {
+      audioEl.currentTime = Math.min(resumeTime, Number.isFinite(audioEl.duration) ? audioEl.duration : resumeTime);
+      resumeTime = null;
+    }
+  }
+  snapshot({ id: "podcast-time", capture: () => audioEl?.currentTime ?? 0, restore: (time) => { resumeTime = time; restoreTime(); } });
 
   function seekTo(secs: number) {
     if (!audioEl || !episode.audio_url) return;
@@ -48,7 +57,7 @@
           aria-label="播放本集播客"
           class="w-full"
           onerror={() => (playbackFailed = true)}
-          onloadedmetadata={() => (playbackFailed = false)}
+          onloadedmetadata={() => { playbackFailed = false; restoreTime(); }}
         ></audio>
         {#if playbackFailed}
           <p role="alert" class="text-sm text-destructive">无法播放音频，请检查网络连接。</p>

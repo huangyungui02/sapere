@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { snapshot } from "$app/navigation";
+  import { tick } from "svelte";
   import ChatConversation from "#lib/components/chat-conversation.svelte";
   import ChatInput from "#lib/components/chat-input.svelte";
   import { Button } from "#lib/components/ui/button/index.js";
@@ -21,6 +23,16 @@
   const expandedSearches = new SvelteSet<string>();
 
   let lastActiveId: string | null | undefined;
+  snapshot({
+    id: "thinking-scroll",
+    capture: () => ({ top: scrollArea?.scrollTop ?? 0, expanded: [...expandedSearches] }),
+    restore: (value) => {
+      expandedSearches.clear();
+      for (const id of value.expanded) expandedSearches.add(id);
+      followConversation = false;
+      void tick().then(() => scrollArea?.scrollTo(0, value.top));
+    },
+  });
 
   $effect(() => {
     const id = thinking.activeId;

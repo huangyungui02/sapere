@@ -1,3 +1,6 @@
+import { goto } from "$app/navigation";
+import { page } from "$app/state";
+import { openReview } from "#lib/features/point-review/review-navigation.js";
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import type { DeleteTarget } from "#lib/components/delete-confirm-dialog.svelte";
 import type {
@@ -33,7 +36,6 @@ export class LibraryWorkspace {
   preview = $state.raw<BookPreview | null>(null);
   podcast = $state.raw<PodcastItem | null>(null);
   video = $state.raw<YoutubeVideo | null>(null);
-  reviewMode = $state(false);
   selectedChapter = $state(0);
   pending = $state<string | null>(null);
   notice = $state("");
@@ -46,7 +48,6 @@ export class LibraryWorkspace {
     return videos.some((video) => video.video_id === current.video_id) ? videos : [...videos, current];
   });
 
-  inDetailView = $derived(Boolean(this.reviewMode || this.preview || this.podcast || this.video));
   pendingPointCount = $derived(
     this.points.reduce(
       (count, item) => count + (item.status === "pending" && !item.merged_into ? 1 : 0),
@@ -129,8 +130,8 @@ export class LibraryWorkspace {
     }
   }
 
-  private refreshChangedPoints() {
-    if (this.pointRefreshPending) {
+  private refreshChangedPoints(refreshTopics = false) {
+    if (refreshTopics || this.pointRefreshPending) {
       void this.refreshPoints().catch((error) => { this.notice = String(error); });
     }
   }
@@ -153,16 +154,16 @@ export class LibraryWorkspace {
       this.notice = "请在 Sapere 桌面应用中添加 YouTube 视频。";
       return;
     }
-    const importing = "url" in source;
-    await this.run(importing ? "正在读取 YouTube 视频…" : "正在打开视频…", async () => {
-      const loaded = await invoke<YoutubeVideo>(
-        importing ? "import_youtube_video" : "open_youtube_video",
-        source,
-      );
-      this.goHome();
-      this.video = loaded;
-      if (importing) await this.refreshVideos();
-    });
+    if ("videoId" in source) {
+      await goto(`/videos/${encodeURIComponent(source.videoId)}`);
+      return;
+    }
+    let videoId = "";
+    if (await this.run("正在读取 YouTube 视频…", async () => {
+      const video = await invoke<YoutubeVideo>("import_youtube_video", source);
+      videoId = video.video_id;
+      await this.refreshVideos();
+    })) await goto(`/videos/${encodeURIComponent(videoId)}`);
   }
 
   async loadYoutubePlayer(videoId: string) {
@@ -198,16 +199,17 @@ export class LibraryWorkspace {
       this.notice = "请在 Sapere 桌面应用中添加播客。";
       return;
     }
+    if ("episodeId" in source) {
+      await goto(`/podcasts/${encodeURIComponent(source.episodeId)}`);
+      return;
+    }
     const importing = "url" in source;
-    await this.run(importing ? "正在读取小宇宙单集…" : "正在打开播客…", async () => {
-      const command = importing
-        ? "import_podcast"
-        : "podcastId" in source
-          ? "open_podcast"
-          : "open_episode";
-      this.showPodcast(await invoke<PodcastItem>(command, source));
+    let episodeId = "";
+    if (await this.run(importing ? "正在读取小宇宙单集…" : "正在打开播客…", async () => {
+      const episode = await invoke<PodcastItem>(importing ? "import_podcast" : "open_podcast", source);
+      episodeId = episode.episode_id;
       if (importing) await this.refreshPodcasts();
-    });
+    })) await goto(`/podcasts/${encodeURIComponent(episodeId)}`);
   }
 
   async extractPodcast(episode: PodcastItem) {
@@ -241,48 +243,25 @@ export class LibraryWorkspace {
     });
   }
 
-  goHome() {
-    this.reviewMode = false;
-    this.preview = null;
-    this.podcast = null;
-    this.video = null;
-    this.selectedChapter = 0;
-  }
-
   showPodcast(episode: PodcastItem) {
-    this.reviewMode = false;
     this.podcast = episode;
     this.video = null;
     this.preview = null;
     this.selectedChapter = 0;
   }
 
-  openReview() {
-    this.reviewMode = true;
-    if (isTauri() && this.pending === null) {
-      void this.refreshPoints().catch((error) => {
-        this.notice = error instanceof Error ? error.message : String(error);
-      });
-    }
-  }
-
-  selectChapter(index: number) {
-    this.reviewMode = false;
-    this.selectedChapter = index;
-  }
-
-  showBook(book: BookPreview) {
-    this.reviewMode = false;
+  showBook(book: BookPreview, chapter: number) {
     this.podcast = null;
     this.video = null;
-    this.preview = book;
-    this.selectedChapter = 0;
+    if (this.preview?.book_id !== book.book_id) this.preview = book;
+    this.selectedChapter = chapter;
   }
 
-  async openBook(bookId: string) {
-    await this.run("", async () => {
-      this.showBook(await invoke<BookPreview>("open_book", { bookId }));
-    });
+  showVideo(video: YoutubeVideo) {
+    this.video = video;
+    this.podcast = null;
+    this.preview = null;
+    this.selectedChapter = 0;
   }
 
   async importEpub(file: File) {
@@ -295,21 +274,23 @@ export class LibraryWorkspace {
       this.notice = "请在 Sapere 桌面应用中打开 EPUB。";
       return;
     }
-    await this.run("正在导入 EPUB…", async () => {
-      this.showBook(
-        await invoke<BookPreview>("import_epub", await file.arrayBuffer(), {
-          headers: { "x-epub-filename": encodeURIComponent(file.name) },
-        }),
-      );
+    let bookId = "";
+    if (await this.run("正在导入 EPUB…", async () => {
+      const book = await invoke<BookPreview>("import_epub", await file.arrayBuffer(), {
+        headers: { "x-epub-filename": encodeURIComponent(file.name) },
+      });
+      bookId = book.book_id;
       await this.refreshBooks();
-    });
+    })) await goto(`/books/${encodeURIComponent(bookId)}`);
   }
 
   handlePointUpdated(updated: PointItem) {
+    const previous = this.points.find((point) => point.point_id === updated.point_id);
+    const changedStatus = previous?.status !== updated.status;
     this.points = this.points.map((point) =>
-      point.point_id === updated.point_id ? { ...updated, topic_id: point.topic_id ?? updated.topic_id } : point,
+      point.point_id === updated.point_id ? (changedStatus ? updated : { ...updated, topic_id: point.topic_id }) : point,
     );
-    this.refreshChangedPoints();
+    this.refreshChangedPoints(changedStatus && !this.busy);
   }
 
   handlePointsChanged({ deleted_ids, updated }: PointChanges) {
@@ -319,30 +300,36 @@ export class LibraryWorkspace {
       if (deletedIds.has(point.point_id)) return [];
       const update = updates.get(point.point_id);
       updates.delete(point.point_id);
-      return [update ? { ...update, topic_id: point.topic_id ?? update.topic_id } : point];
+      return [update ? update : point];
     });
     this.points = [...updates.values(), ...retained];
-    this.refreshChangedPoints();
+    this.refreshChangedPoints(!this.busy);
   }
 
   async confirmDeleteTarget(target: DeleteTarget, pointRetention: PointRetention) {
     if (this.pending !== null) return;
+    let destination: string | null = null;
     if (target.kind === "book") {
       await this.run("正在删除书籍…", async () => {
         await invoke("delete_book", { bookId: target.id, pointRetention });
         if (this.preview?.book_id === target.id) this.preview = null;
+        if (page.params.bookId === target.id) destination = "/";
         await Promise.all([this.refreshBooks(), this.refreshPoints()]);
       });
     } else if (target.kind === "youtube") {
       await this.run("正在删除 YouTube 视频…", async () => {
         await invoke("delete_youtube_video", { videoId: target.id, pointRetention });
-        if (this.video?.video_id === target.id) this.goHome();
+        if (this.video?.video_id === target.id) this.video = null;
+        if (page.params.videoId === target.id) destination = "/";
         await Promise.all([this.refreshVideos(), this.refreshPoints()]);
       });
     } else if (target.kind === "podcast") {
       await this.run("正在删除播客节目…", async () => {
         await invoke("delete_podcast", { podcastId: target.id, pointRetention });
-        if (this.podcast?.show.podcast_id === target.id) this.goHome();
+        if (this.podcast?.show.podcast_id === target.id) {
+          if (page.params.episodeId === this.podcast.episode_id) destination = "/";
+          this.podcast = null;
+        }
         await Promise.all([this.refreshPodcasts(), this.refreshPoints()]);
       });
     } else {
@@ -351,21 +338,15 @@ export class LibraryWorkspace {
         await invoke("delete_episode", { episodeId: target.id, pointRetention });
         if (current?.episode_id === target.id) {
           const next = current.episodes.find((episode) => episode.episode_id !== target.id);
-          this.goHome();
-          if (next) {
-            this.showPodcast(
-              await invoke<PodcastItem>("open_episode", { episodeId: next.episode_id }),
-            );
-          }
+          this.podcast = null;
+          if (page.params.episodeId === target.id) destination = next ? `/podcasts/${encodeURIComponent(next.episode_id)}` : "/";
         } else if (current) {
-          this.podcast = {
-            ...current,
-            episodes: current.episodes.filter((episode) => episode.episode_id !== target.id),
-          };
+          this.podcast = { ...current, episodes: current.episodes.filter((episode) => episode.episode_id !== target.id) };
         }
         await Promise.all([this.refreshPodcasts(), this.refreshPoints()]);
       });
     }
+    if (destination) await goto(destination, { replaceState: true });
   }
 
   readerAnnotations = $derived.by<ReaderAnnotations>(() => {
@@ -384,6 +365,7 @@ export class LibraryWorkspace {
       summary: chapter?.summary ?? this.podcast?.summary ?? this.video?.summary ?? null,
       points,
       busy: this.busy,
+      onReview: () => { if (source) openReview({ source }); },
       onGenerateSummary: () => source ? this.generateSummary(source) : Promise.resolve(false),
       onExtractPoints: () => source ? this.run("正在 AI 提取知识卡片…", async () => {
         await invoke("extract_points", { source });
