@@ -26,8 +26,8 @@
   const filters = [
     { id: "all", label: "全部卡片", icon: Layers },
     { id: "pending", label: "待回顾", icon: Inbox },
-    { id: "curated", label: "已沉淀", icon: BookmarkCheck },
     { id: "uncurated", label: "未沉淀", icon: Archive },
+    { id: "curated", label: "已沉淀", icon: BookmarkCheck },
   ] as const;
 
   let listViewport: HTMLDivElement;

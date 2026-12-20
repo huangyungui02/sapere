@@ -5,8 +5,8 @@
 
   const STATUS_TABS: { value: PointStatus; label: string }[] = [
     { value: "pending", label: "待回顾" },
-    { value: "curated", label: "已沉淀" },
     { value: "uncurated", label: "未沉淀" },
+    { value: "curated", label: "已沉淀" },
   ];
 
   let {

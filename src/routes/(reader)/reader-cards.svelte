@@ -23,10 +23,10 @@
   const filters: { value: PointFilter; label: string }[] = [
     { value: "all", label: "全部" },
     { value: "pending", label: "待回顾" },
-    { value: "curated", label: "已沉淀" },
     { value: "uncurated", label: "未沉淀" },
+    { value: "curated", label: "已沉淀" },
   ];
-  const statusOrder = { pending: 0, curated: 1, uncurated: 2 };
+  const statusOrder = { pending: 0, uncurated: 1, curated: 2 };
   const activePoints = $derived(annotations.points.filter((point) => !point.merged_into));
   const visiblePoints = $derived(annotations.points
     .filter((point) => filter === "all" || (!point.merged_into && point.status === filter))
@@ -188,8 +188,6 @@
         {/if}
         {#if merged}
           <span class="mr-auto text-xs text-muted-foreground">已合并</span>
-        {:else if !selecting && point.status === "uncurated"}
-          <span class="mr-auto text-xs text-muted-foreground">未沉淀</span>
         {/if}
         <Button
           variant="ghost"
