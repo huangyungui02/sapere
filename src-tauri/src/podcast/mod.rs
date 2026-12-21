@@ -8,16 +8,8 @@ use surrealdb::types::SurrealValue;
 #[serde(tag = "stage", rename_all = "snake_case")]
 pub(crate) enum ExtractProgress {
     Downloading { bytes: u64, total: Option<u64> },
-    Splitting { chunks: usize },
-    Transcribing { completed: usize, total: usize },
-}
-
-#[derive(Clone)]
-pub(crate) struct EpisodeContext {
-    pub title: String,
-    pub author: Option<String>,
-    pub show_title: Option<String>,
-    pub description: Option<String>,
+    Uploading,
+    Transcribing,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, SurrealValue)]

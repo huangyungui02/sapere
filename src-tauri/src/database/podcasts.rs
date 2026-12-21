@@ -3,7 +3,10 @@ use std::sync::Arc;
 use serde::Serialize;
 use surrealdb::types::{Datetime, RecordId, SurrealValue};
 
-use crate::podcast::{EpisodeContext, ExtractProgress, TranscriptSegment, transcribe, xiaoyuzhou};
+use crate::{
+    podcast::{ExtractProgress, TranscriptSegment, transcribe, xiaoyuzhou},
+    providers::gemini::GeminiClient,
+};
 
 use super::{
     Library, PointRetention, database_error,
@@ -241,34 +244,33 @@ impl Library {
         {
             return Ok(podcast);
         }
-        let api_key = self.resolve_gemini_api_key().await?;
-        let context = EpisodeContext {
-            title: podcast.metadata.title.clone(),
-            show_title: Some(podcast.show.title.clone()),
-            author: podcast
-                .metadata
-                .author
-                .clone()
-                .or_else(|| podcast.show.author.clone()),
-            description: podcast.metadata.description.clone(),
-        };
-
+        let gemini = GeminiClient::new(self.resolve_gemini_api_key().await?)?;
+        let metadata = serde_json::json!({
+            "title": podcast.metadata.title,
+            "author": podcast.metadata.author.as_ref().or(podcast.show.author.as_ref()),
+            "show": podcast.show.title,
+            "description": podcast.metadata.description,
+        });
         let client = xiaoyuzhou::podcast_client()?;
         let download_report = Arc::clone(&report);
-        let temp_audio = xiaoyuzhou::download_audio_to_temp(
+        let download = xiaoyuzhou::download_audio_to_temp(
             &client,
             &podcast.metadata.audio_url,
             &podcast.metadata.audio_extension,
             move |bytes, total| download_report(ExtractProgress::Downloading { bytes, total }),
+        );
+        let (temp_audio, vocabulary) = futures::future::join(
+            download,
+            transcribe::extract_vocabulary(&gemini, &metadata),
         )
-        .await?;
+        .await;
 
         let segments = transcribe::transcribe_audio_file(
-            temp_audio,
-            podcast.metadata.audio_extension.clone(),
-            &context,
-            api_key.clone(),
-            Arc::clone(&report),
+            temp_audio?,
+            &podcast.metadata.audio_extension,
+            &gemini,
+            &vocabulary,
+            report,
         )
         .await?;
 

@@ -1,4 +1,5 @@
 mod models;
+mod transcription;
 
 use std::{fs::File, time::Duration};
 
@@ -8,6 +9,7 @@ use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 
 pub(crate) use models::{GeminiModelInfo, ThinkingLevel, thinking_levels_for_model};
+pub(crate) use transcription::{TranscribedText, WordInfo};
 
 const BASE_URL: &str = "https://generativelanguage.googleapis.com";
 const EMBEDDING_MODEL: &str = "models/gemini-embedding-2";
@@ -215,10 +217,11 @@ impl GeminiClient {
             .header("Content-Length", size_bytes.to_string())
             .header("X-Goog-Upload-Offset", "0")
             .header("X-Goog-Upload-Command", "upload, finalize")
+            .timeout(Duration::from_secs(3600))
             .body(reqwest::Body::from(tokio_file))
             .send()
             .await
-            .map_err(|_| "上传播客切片到 Gemini 时连接中断。".to_owned())?;
+            .map_err(|_| "上传播客音频到 Gemini 时连接中断。".to_owned())?;
         let status = upload.status();
         let body = upload
             .text()
@@ -239,12 +242,12 @@ impl GeminiClient {
         &self,
         mut file: UploadedFile,
     ) -> Result<UploadedFile, String> {
-        for _ in 0..30 {
+        for _ in 0..150 {
             if file.state == "ACTIVE" || file.state.is_empty() {
                 return Ok(file);
             }
             if file.state == "FAILED" {
-                return Err("Gemini 处理播客音频切片失败。".into());
+                return Err("Gemini 处理播客音频失败。".into());
             }
             tokio::time::sleep(Duration::from_secs(2)).await;
             let resp = self
@@ -264,90 +267,7 @@ impl GeminiClient {
             file = serde_json::from_str::<UploadedFile>(&body)
                 .map_err(|_| "Gemini 返回了无效的文件状态。".to_owned())?;
         }
-        Err("Gemini 处理音频切片超时。".into())
-    }
-
-    pub(crate) async fn generate_json_from_file<T: DeserializeOwned + JsonSchema>(
-        &self,
-        model: &str,
-        file: &UploadedFile,
-        fallback_mime: &str,
-        prompt: &str,
-        thinking: ThinkingLevel,
-    ) -> Result<T, String> {
-        let mut schema = serde_json::to_value(schemars::schema_for!(T))
-            .map_err(|error| format!("无法生成 JSON Schema：{error}"))?;
-        if let Some(obj) = schema.as_object_mut() {
-            obj.remove("$schema");
-        }
-        let mime = if file.mime_type.is_empty() {
-            fallback_mime
-        } else {
-            file.mime_type.as_str()
-        };
-        let payload = json!({
-            "contents": [{
-                "role": "user",
-                "parts": [
-                    {
-                        "fileData": {
-                            "fileUri": file.uri,
-                            "mimeType": mime,
-                        }
-                    },
-                    {
-                        "text": prompt
-                    }
-                ]
-            }],
-            "generationConfig": {
-                "temperature": 0.0,
-                "responseMimeType": "application/json",
-                "responseJsonSchema": schema,
-                "thinkingConfig": {
-                    "thinkingLevel": thinking.as_str()
-                }
-            }
-        })
-        .to_string();
-
-        let url = format!("{BASE_URL}/v1beta/models/{model}:generateContent");
-        let mut last_error = String::new();
-        for attempt in 0..4u32 {
-            let response = self
-                .http
-                .post(&url)
-                .header("x-goog-api-key", &self.api_key)
-                .header("Content-Type", "application/json")
-                .body(payload.clone())
-                .send()
-                .await;
-            match response {
-                Ok(resp) => {
-                    let status = resp.status();
-                    let body = resp.text().await.unwrap_or_default();
-                    if status.is_success() {
-                        let text = parse_generate_content(&body, true)?;
-                        return serde_json::from_str(&text)
-                            .map_err(|_| "Gemini 返回了无效的转录结果。".to_owned());
-                    }
-                    last_error = http_error(status, "播客转录");
-                    if matches!(status.as_u16(), 429 | 500 | 502 | 503 | 504) && attempt < 3 {
-                        tokio::time::sleep(Duration::from_secs(2u64.pow(attempt + 1))).await;
-                        continue;
-                    }
-                    return Err(last_error);
-                }
-                Err(_) => {
-                    last_error = "无法连接到 Gemini。请检查网络后重试。".to_owned();
-                    if attempt < 3 {
-                        tokio::time::sleep(Duration::from_secs(2u64.pow(attempt + 1))).await;
-                        continue;
-                    }
-                }
-            }
-        }
-        Err(last_error)
+        Err("Gemini 处理音频超时。".into())
     }
 
     pub(crate) async fn stream_chat<F>(
@@ -446,6 +366,7 @@ impl GeminiClient {
         let _ = self
             .http
             .delete(format!("{BASE_URL}/v1beta/{name}"))
+            .timeout(Duration::from_secs(15))
             .header("x-goog-api-key", &self.api_key)
             .send()
             .await;

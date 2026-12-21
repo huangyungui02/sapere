@@ -35,13 +35,13 @@ Gemini 参考书名和作者，为每个正文章节提炼最多五条可独立�
 ## 小宇宙播客与转录
 
 1. 点击「添加播客」并粘贴小宇宙公开单集链接（`/episode/…`），Sapere 会解析单集标题、主播、节目名、简介与原始音频链接并存入书库，页面直接在线播放，不在本地持久化大体积音频文件。
-2. 点击「转录播客」后，后端会将音频流式下载到系统匿名临时文件，使用纯 Rust 的 `symphonia` 按 **15 分钟 + 10 秒重叠（Overlap）** 切分为 16kHz 单声道临时 WAV 片段，通过 Gemini Files API 上传并并发调用 Gemini 3 Flash（`gemini-3-flash-preview`，思考档位为 Minimal）生成逐字稿。
-3. 转录完成后自动对相邻片段的 10 秒重叠区做接缝去重合并，将完整逐字稿存入 `podcast.transcript`，并自动清理所有本地匿名临时文件与 Gemini 远端临时文件。
+2. 点击「转录播客」后，后端会将音频流式下载到系统匿名临时文件，同时用 Gemini 4 Hydrogen 从节目标题和详情提取人名、机构名与专业术语。通过 Gemini Files API 上传完整原始音频，将词表作为 `custom_vocabulary` 传给 Gemini Transcribe 1（`gemini-transcribe-1`，Verbatim 模式与词级时间戳），在后台生成逐字稿。词表提取失败时直接转录。
+3. 转录完成后按词级时间戳、句末标点和停顿将原文划分为段落，将完整逐字稿存入 `episode.transcript`，并自动清理所有本地匿名临时文件与 Gemini 远端临时文件。
 4. 转录完成后，宽屏下会在播客页面右侧独立分栏展示转录文本，支持独立滚动与一键复制。
 
 ### 开发时用 SurrealDB Studio 查看书库
 
-在 [SurrealDB Studio 桌面版](https://surrealdb.com/studio) 使用同一套连接配置，选择 `main / main`，即可查看 `book`、`chapter` 和 `podcast` 表。章节摘要和要点保存在 `chapter.extraction`，书籍简介保存在 `book.summary`，播客逐字稿保存在 `podcast.transcript`。
+在 [SurrealDB Studio 桌面版](https://surrealdb.com/studio) 使用同一套连接配置，选择 `main / main`，即可查看 `book`、`chapter` 和 `podcast` 表。章节摘要和要点保存在 `chapter.extraction`，书籍简介保存在 `book.summary`，播客逐字稿保存在 `episode.transcript`。
 
 ## 后端模块结构（`src-tauri/src/`）
 
@@ -49,7 +49,7 @@ Gemini 参考书名和作者，为每个正文章节提炼最多五条可独立�
 - `providers/gemini.rs`：统一的 Gemini REST 客户端（结构化 JSON 输出、Files API 上传与音频转录）
 - `database/`：SurrealDB 连接与领域持久化（`mod.rs`、`books.rs`、`podcasts.rs`）
 - `epub/`：EPUB 目录解析（`toc.rs`）、章节切分与转换（`chapters.rs`）、AI 分析（`analysis.rs`）
-- `podcast/`：小宇宙单集抓取与下载（`xiaoyuzhou.rs`）、`symphonia` 分段与转录（`transcribe.rs`）
+- `podcast/`：小宇宙单集抓取与下载（`xiaoyuzhou.rs`）、完整音频转录与文字稿分段（`transcribe.rs`）
 
 ## 验证
 

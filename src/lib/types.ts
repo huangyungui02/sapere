@@ -49,8 +49,8 @@ export type PodcastItem = EpisodeListItem & {
 
 export type PodcastExtractProgress =
   | { stage: "downloading"; bytes: number; total: number | null }
-  | { stage: "splitting"; chunks: number }
-  | { stage: "transcribing"; completed: number; total: number };
+  | { stage: "uploading" }
+  | { stage: "transcribing" };
 
 export type SettingsView = {
   has_saved_gemini_api_key: boolean;
