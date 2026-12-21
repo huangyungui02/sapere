@@ -1,7 +1,9 @@
 use rig_core::message::{Message, ToolCall, ToolResult, UserContent};
 use serde::Serialize;
 
-use super::{PointMessage, agent::KnowledgeMatch};
+use crate::database::PointMessage;
+
+use super::agent::KnowledgeMatch;
 
 pub(super) const SEARCH_TOOL_NAME: &str = "search_knowledge";
 

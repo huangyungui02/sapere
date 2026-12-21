@@ -4,7 +4,7 @@ use dom_query::Document;
 use reqwest::{Url, redirect::Policy};
 use serde_json::Value;
 
-use super::{HOST, fetch_page, is_channel_id};
+use super::video::{HOST, fetch_page, is_channel_id};
 
 pub(crate) async fn fetch_channel_avatar(channel_id: &str) -> Option<String> {
     if !is_channel_id(channel_id) {

@@ -1,9 +1,22 @@
-use std::collections::HashSet;
+use std::{
+    collections::{HashMap, HashSet},
+    time::Duration,
+};
 
 use schemars::JsonSchema;
-use surrealdb::types::{RecordIdKey, Uuid};
+use serde::{Deserialize, Serialize};
+use surrealdb::types::{RecordId, RecordIdKey, SurrealValue, Uuid, Value};
 
-use super::*;
+use crate::{
+    database::{
+        Library, database_error,
+        topics::{TOPIC_GUARD, TOPIC_WRITE},
+        write_transaction,
+    },
+    providers::gemini::{DEFAULT_MODEL, DEFAULT_THINKING_LEVEL, GeminiClient},
+};
+
+use super::store::{Point, now_millis, validate_point_id};
 
 #[derive(Deserialize, JsonSchema)]
 struct MergeDraft {
@@ -281,7 +294,11 @@ fn merge_content(content: &str) -> Result<&str, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{providers::gemini::EMBEDDING_DIMENSIONS, tests::toc_fixture};
+    use crate::{
+        database::{PointRetention, PointSource},
+        providers::gemini::EMBEDDING_DIMENSIONS,
+        tests::toc_fixture,
+    };
 
     #[test]
     fn merges_all_matches_and_manages_nested_sources() {

@@ -11,7 +11,7 @@ use tokio::{
 
 use crate::podcast::TranscriptSegment;
 
-use super::{HOST, is_video_id, watch_url};
+use super::video::{HOST, is_video_id, watch_url};
 
 const READ_TIMEOUT: Duration = Duration::from_secs(35);
 

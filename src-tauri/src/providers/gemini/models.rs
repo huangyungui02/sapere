@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use super::{BASE_URL, DEFAULT_MODEL, DEFAULT_THINKING_LEVEL, GeminiClient, http_error};
+use super::client::{BASE_URL, DEFAULT_MODEL, DEFAULT_THINKING_LEVEL, GeminiClient, http_error};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]

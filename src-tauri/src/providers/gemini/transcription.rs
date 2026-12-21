@@ -3,7 +3,7 @@ use std::time::Duration;
 use serde::Deserialize;
 use serde_json::json;
 
-use super::{BASE_URL, GeminiClient, UploadedFile, http_error};
+use super::client::{BASE_URL, GeminiClient, UploadedFile, http_error};
 
 const TRANSCRIBE_MODEL: &str = "gemini-transcribe-1";
 

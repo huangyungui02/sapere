@@ -15,7 +15,7 @@ use tokio::{
     time::{sleep, timeout},
 };
 
-use super::{HOST, is_video_id};
+use super::video::{HOST, is_video_id};
 
 #[derive(Default)]
 pub(crate) struct YoutubePlayer(OnceCell<Arc<PlayerPage>>);

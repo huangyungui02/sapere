@@ -1,4 +1,4 @@
-use super::Aggregate;
+use super::store::Aggregate;
 use surrealdb::types::RecordId;
 
 pub(super) const DIMENSIONS: usize = crate::providers::gemini::EMBEDDING_DIMENSIONS;

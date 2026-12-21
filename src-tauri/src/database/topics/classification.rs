@@ -9,12 +9,12 @@ use surrealdb::types::{RecordId, SurrealValue};
 
 use crate::providers::gemini::{DEFAULT_MODEL, DEFAULT_THINKING_LEVEL, GeminiClient};
 
-use super::super::points::now_millis;
-use super::vectors::{DIMENSIONS, best_topic, cluster, dot, normalize};
-use super::{
-    Aggregate, ClassificationState, Library, TOPIC_GUARD, TOPIC_WRITE, TopicMutation,
-    adjust_aggregate, database_error, write_transaction,
+use crate::database::{Library, database_error, points::now_millis, write_transaction};
+
+use super::store::{
+    Aggregate, ClassificationState, TOPIC_GUARD, TOPIC_WRITE, TopicMutation, adjust_aggregate,
 };
+use super::vectors::{DIMENSIONS, best_topic, cluster, dot, normalize};
 
 const ALGORITHM_VERSION: i64 = 2;
 const NAME_BATCH_SIZE: usize = 12;
