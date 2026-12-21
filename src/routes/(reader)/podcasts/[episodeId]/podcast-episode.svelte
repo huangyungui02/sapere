@@ -1,6 +1,8 @@
 <script lang="ts">
   import { snapshot } from "$app/navigation";
   import ReaderLayout from "../../reader-layout.svelte";
+  import { Headphones } from "@lucide/svelte";
+  import EmptyState from "#lib/components/empty-state.svelte";
   import type { GeminiModelInfo, PodcastItem } from "#lib/types.js";
   import type { ReaderAnnotations } from "../../reader-annotations.js";
 
@@ -66,7 +68,7 @@
         {/if}
       </div>
     {:else if !loading}
-      <p class="text-sm text-muted-foreground">音频暂不可播放。可从左侧重新打开这期播客。</p>
+      <EmptyState icon={Headphones} title="音频暂不可播放" description="可从左侧重新打开这期播客。" class="border p-4" />
     {/if}
   {/snippet}
 

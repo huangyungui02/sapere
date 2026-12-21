@@ -2,6 +2,7 @@
   import { AlignLeft, ChevronRight, Sparkles } from "@lucide/svelte";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Spinner } from "#lib/components/ui/spinner/index.js";
+  import * as Empty from "#lib/components/ui/empty/index.js";
   import { renderMarkdown } from "#lib/markdown/render-markdown.js";
   import type { ReaderAnnotations } from "./reader-annotations.js";
 
@@ -38,20 +39,24 @@
     </article>
   </details>
 {:else}
-  <div class="flex min-h-12 flex-wrap items-center gap-2 rounded-lg border bg-muted/60 px-4 py-2">
-    <AlignLeft class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-    <span class="flex-1 text-sm font-medium">摘要</span>
-    {#if !canGenerate}
-      <span class="text-xs text-muted-foreground">请先提取文字稿</span>
-    {/if}
-    <Button variant="outline" size="sm" disabled={generating || annotations.busy || !canGenerate} onclick={generate}>
-      {#if generating}
-        <Spinner data-icon="inline-start" aria-label="正在生成摘要" />
-        正在生成
-      {:else}
-        <Sparkles data-icon="inline-start" aria-hidden="true" />
-        生成摘要
-      {/if}
-    </Button>
-  </div>
+  <Empty.Root class="flex-row flex-wrap justify-between border bg-muted/30 p-3">
+    <Empty.Header class="flex-row text-left">
+      <Empty.Media variant="icon" class="mb-0"><AlignLeft aria-hidden="true" /></Empty.Media>
+      <div>
+        <Empty.Title>尚未生成摘要</Empty.Title>
+        {#if !canGenerate}<Empty.Description>请先提取文字稿</Empty.Description>{/if}
+      </div>
+    </Empty.Header>
+    <Empty.Content class="w-auto">
+      <Button variant="outline" size="sm" disabled={generating || annotations.busy || !canGenerate} onclick={generate}>
+        {#if generating}
+          <Spinner data-icon="inline-start" aria-label="正在生成摘要" />
+          正在生成
+        {:else}
+          <Sparkles data-icon="inline-start" aria-hidden="true" />
+          生成摘要
+        {/if}
+      </Button>
+    </Empty.Content>
+  </Empty.Root>
 {/if}

@@ -47,7 +47,7 @@ export class LibraryWorkspace {
 
   init() {
     if (!isTauri()) return;
-    void this.run({ kind: "load-library", message: "正在打开资料库…" }, async () => {
+    void this.run({ kind: "load-library", message: "正在打开资料库" }, async () => {
       await Promise.all([
         this.refreshBooks(),
         this.refreshPodcasts(),
@@ -102,7 +102,7 @@ export class LibraryWorkspace {
 
   async classifyPoints() {
     if (this.classificationProgress !== null) return;
-    this.classificationProgress = "正在分析知识主题…";
+    this.classificationProgress = "正在分析知识主题";
     this.classificationResult = "";
     const onProgress = new Channel<string>();
     onProgress.onmessage = (message) => {
@@ -143,7 +143,7 @@ export class LibraryWorkspace {
       this.reportError("请在 Sapere 桌面应用中修改设置。");
       return false;
     }
-    const saved = await this.run({ kind: apiKey ? "save-key" : "clear-key", message: apiKey ? "正在保存设置…" : "正在清除已保存的 API Key…" }, async () => {
+    const saved = await this.run({ kind: apiKey ? "save-key" : "clear-key", message: apiKey ? "正在保存设置" : "正在清除已保存的 API Key" }, async () => {
       this.settings = await invoke<SettingsView>("save_gemini_api_key", { apiKey });
     });
 
@@ -176,10 +176,10 @@ export class LibraryWorkspace {
   async deleteTarget(target: DeleteTarget, pointRetention: PointRetention) {
     let deleted = false;
     const commands = {
-      book: { command: "delete_book", args: { bookId: target.id }, message: "正在删除书籍…" },
-      youtube: { command: "delete_youtube_video", args: { videoId: target.id }, message: "正在删除 YouTube 视频…" },
-      podcast: { command: "delete_podcast", args: { podcastId: target.id }, message: "正在删除播客节目…" },
-      episode: { command: "delete_episode", args: { episodeId: target.id }, message: "正在删除单集…" },
+      book: { command: "delete_book", args: { bookId: target.id }, message: "正在删除书籍" },
+      youtube: { command: "delete_youtube_video", args: { videoId: target.id }, message: "正在删除 YouTube 视频" },
+      podcast: { command: "delete_podcast", args: { podcastId: target.id }, message: "正在删除播客节目" },
+      episode: { command: "delete_episode", args: { episodeId: target.id }, message: "正在删除单集" },
     };
     const { command, args, message } = commands[target.kind];
     await this.run({ kind: "delete-source", message }, async () => {

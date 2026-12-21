@@ -87,7 +87,7 @@ impl Library {
             .try_lock()
             .map_err(|_| "正在进行智能分类。")?;
         for _ in 0..2 {
-            progress("正在分析知识主题…");
+            progress("正在分析知识主题");
             let snapshot = {
                 let _access = self.access.lock().await;
                 let state = self.classification_state().await?;
@@ -112,7 +112,7 @@ impl Library {
                 .await
                 .map_err(|error| format!("知识分类计算失败：{error}"))??;
             if !plan.new_topics.is_empty() {
-                progress("正在命名知识主题…");
+                progress("正在命名知识主题");
                 let client = self
                     .resolve_gemini_api_key()
                     .await
@@ -120,7 +120,7 @@ impl Library {
                     .and_then(|key| GeminiClient::new(key).ok());
                 name_topics(&mut plan, client.as_ref()).await;
             }
-            progress("正在保存知识主题…");
+            progress("正在保存知识主题");
             let _access = self.access.lock().await;
             if self.classification_state().await?.revision != plan.mutation.revision {
                 continue;
@@ -406,15 +406,22 @@ mod tests {
             .await.unwrap().check().unwrap();
         for (id, status, embedding) in [
             ("a", "curated", Some(axis(0))),
+            ("a1", "curated", Some(axis(0))),
+            ("a2", "curated", Some(axis(0))),
             ("b", "curated", Some(axis(0))),
             ("c", "curated", Some(axis(0))),
             ("d", "curated", Some(axis(1))),
+            ("d1", "curated", Some(axis(1))),
+            ("d2", "curated", Some(axis(1))),
             ("e", "curated", Some(axis(1))),
             ("f", "curated", Some(axis(1))),
             ("g", "pending", Some(axis(0))),
             ("h", "uncurated", Some(axis(1))),
             ("i", "curated", None),
             ("j", "curated", Some(axis(2))),
+            ("j1", "curated", Some(axis(2))),
+            ("j2", "curated", Some(axis(2))),
+            ("j3", "curated", Some(axis(2))),
         ] {
             library.db.query("CREATE $record SET status = $status, content = $content, created_at = 1,
                 source_snapshot = {kind: 'podcast', id: $content, title: '测试原文'}, messages = [], embedding = $embedding;")
@@ -432,13 +439,13 @@ mod tests {
         )
         .unwrap();
         assert_eq!(plan.new_topics.len(), 2);
-        assert_eq!(plan.assignments.len(), 6);
-        assert_eq!(plan.other_points, 2);
+        assert_eq!(plan.assignments.len(), 10);
+        assert_eq!(plan.other_points, 5);
         name_topics(&mut plan, None).await;
         library.commit_classification(&plan).await.unwrap();
         let result = library.classify_points(|_| {}).await.unwrap();
         assert!(result.up_to_date);
-        assert_eq!(result.other_points, 2);
+        assert_eq!(result.other_points, 5);
         let points = library.list_points().await.unwrap();
         let topic = points
             .iter()
@@ -458,17 +465,17 @@ mod tests {
         assert!(
             points
                 .iter()
-                .filter(|p| ["g", "h", "i", "j"].contains(&p.point_id.as_str()))
+                .filter(|p| ["g", "h", "i", "j", "j1", "j2", "j3"].contains(&p.point_id.as_str()))
                 .all(|p| p.topic_id.is_none())
         );
-        assert_topic(&library, &topic, 0, 3).await;
-        assert_topic(&library, &other, 1, 3).await;
+        assert_topic(&library, &topic, 0, 5).await;
+        assert_topic(&library, &other, 1, 5).await;
         let g = library.update_point_status("g", "curated").await.unwrap();
         assert_eq!(g.topic_id.as_ref(), Some(&topic));
-        assert_topic(&library, &topic, 0, 4).await;
+        assert_topic(&library, &topic, 0, 6).await;
         let g = library.update_point_status("g", "uncurated").await.unwrap();
         assert!(g.topic_id.is_none());
-        assert_topic(&library, &topic, 0, 3).await;
+        assert_topic(&library, &topic, 0, 5).await;
         assert_eq!(
             library
                 .update_point_status("g", "curated")
@@ -478,7 +485,7 @@ mod tests {
                 .as_ref(),
             Some(&topic)
         );
-        assert_topic(&library, &topic, 0, 4).await;
+        assert_topic(&library, &topic, 0, 6).await;
 
         // A plan computed before a membership change must not commit.
         let stale = build_plan(
@@ -496,7 +503,7 @@ mod tests {
                 .unwrap_err()
                 .contains("知识分类数据已更新")
         );
-        assert_topic(&library, &topic, 0, 3).await;
+        assert_topic(&library, &topic, 0, 5).await;
         let result = library.classify_points(|_| {}).await.unwrap();
         assert!(!result.up_to_date);
         assert_eq!(result.classified_points, 0);
@@ -518,20 +525,21 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(merged.topic_id.as_ref(), Some(&topic));
-        assert_topic(&library, &topic, 0, 2).await;
+        assert_topic(&library, &topic, 0, 4).await;
         library
             .delete_merged_point(&merged.point_id, MergedPointDeletion::Restore)
             .await
             .unwrap();
-        assert_topic(&library, &topic, 0, 3).await;
+        assert_topic(&library, &topic, 0, 5).await;
         library
             .delete_podcast("66112233445566778899aabb", PointRetention::DeleteAll)
             .await
             .unwrap();
-        assert_topic(&library, &topic, 0, 2).await;
+        assert_topic(&library, &topic, 0, 4).await;
 
         // All members of both themes are about to be hidden. Neither average is available.
-        let records = ["b", "c", "d", "e", "f"].map(|id| RecordId::new("point", id));
+        let records =
+            ["a1", "a2", "b", "c", "d", "d1", "d2", "e", "f"].map(|id| RecordId::new("point", id));
         let merged = library
             .commit_point_merge(&records, "跨主题合并", &axis(0))
             .await
@@ -543,10 +551,10 @@ mod tests {
             .delete_merged_point(&merged.point_id, MergedPointDeletion::Restore)
             .await
             .unwrap();
-        assert_topic(&library, &topic, 0, 2).await;
-        assert_topic(&library, &other, 1, 3).await;
+        assert_topic(&library, &topic, 0, 4).await;
+        assert_topic(&library, &other, 1, 5).await;
         let merged = library
-            .commit_point_merge(&records[..2], "同主题合并", &axis(0))
+            .commit_point_merge(&records[..4], "同主题合并", &axis(0))
             .await
             .unwrap();
         library
@@ -555,12 +563,12 @@ mod tests {
             .unwrap();
         assert_topic(&library, &topic, 0, 0).await;
         library.rebuild_topic_aggregates().await.unwrap();
-        assert_topic(&library, &other, 1, 3).await;
+        assert_topic(&library, &other, 1, 5).await;
         library.shutdown().await.unwrap();
         drop(library);
         let reopened = Library::open(root.path(), false).await.unwrap();
         assert_topic(&reopened, &topic, 0, 0).await;
-        assert_topic(&reopened, &other, 1, 3).await;
+        assert_topic(&reopened, &other, 1, 5).await;
         reopened.shutdown().await.unwrap();
     }
 }

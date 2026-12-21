@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { Plus, Sparkles, Bookmark, Trash2, ListChecks, Check, Play } from "@lucide/svelte";
+  import { Plus, Sparkles, Bookmark, Trash2, ListChecks, Check, Play, GalleryVerticalEnd } from "@lucide/svelte";
+  import EmptyState from "#lib/components/empty-state.svelte";
   import { tick } from "svelte";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Spinner } from "#lib/components/ui/spinner/index.js";
@@ -119,7 +120,7 @@
       <Button variant="outline" size="sm" disabled={annotations.busy} onclick={endSelection}>取消</Button>
       <span class="sr-only" aria-live="polite">已选 {selectedPoints.length} 张</span>
     </div>
-  {:else}
+  {:else if annotations.points.length}
     <div class="flex flex-wrap items-center gap-1.5">
       <Select.Root type="single" value={filter} onValueChange={selectFilter}>
         <Select.Trigger size="sm" aria-label="知识卡片分类">
@@ -141,16 +142,6 @@
         <Play data-icon="inline-start" aria-hidden="true" />
         <span class="hidden @[21rem]:inline">回顾</span>
       </Button>
-      {#if !annotations.points.length}
-        <Button variant="outline" size="sm" disabled={annotations.busy || !canExtract} aria-label={extracting ? "正在提取知识卡片" : "AI 提取"} title="AI 提取" onclick={annotations.onExtractPoints}>
-          {#if extracting}
-            <Spinner data-icon="inline-start" aria-label="正在提取" />
-          {:else}
-            <Sparkles data-icon="inline-start" aria-hidden="true" />
-          {/if}
-          <span class="hidden @[21rem]:inline">{extracting ? "提取中" : "AI 提取"}</span>
-        </Button>
-      {/if}
       <Button variant="outline" size="sm" disabled={annotations.busy} aria-label="手动添加" title="手动添加" aria-expanded={open} aria-controls={open ? editorId : undefined} onclick={openEditor}>
         <Plus data-icon="inline-start" aria-hidden="true" />
         <span class="hidden @[21rem]:inline">添加</span>
@@ -168,7 +159,7 @@
       event.preventDefault();
       void save();
     }}>
-      <Textarea bind:ref={editor} bind:value={content} aria-label="知识卡片内容" placeholder="输入知识卡片内容…" rows={5} disabled={annotations.busy} />
+      <Textarea bind:ref={editor} bind:value={content} aria-label="知识卡片内容" placeholder="输入知识卡片内容" rows={5} disabled={annotations.busy} />
       <div class="flex justify-end gap-2">
         <Button variant="ghost" size="sm" disabled={annotations.busy} onclick={() => (open = false)}>取消</Button>
         <Button type="submit" size="sm" disabled={annotations.busy || !content.trim()}>
@@ -177,11 +168,19 @@
       </div>
     </form>
   {/if}
-  {#if !canExtract && !annotations.points.length && !selecting}
-    <p class="text-sm text-muted-foreground">提取文字稿后即可使用 AI 提取。</p>
-  {/if}
-  {#if !visiblePoints.length && annotations.points.length}
-    <p class="text-sm text-muted-foreground">没有符合当前分类的知识卡片。</p>
+  {#if !annotations.points.length && !open && !selecting}
+    <EmptyState icon={GalleryVerticalEnd} title="还没有知识卡片" description={canExtract ? "使用 AI 提取或手动记录有价值的知识。" : "提取文字稿后即可使用 AI 提取，也可以手动添加卡片。"} class="min-h-56 border p-5">
+      <Button variant="outline" size="sm" disabled={annotations.busy || !canExtract} onclick={annotations.onExtractPoints}>
+        {#if extracting}<Spinner data-icon="inline-start" /> 提取中{:else}<Sparkles data-icon="inline-start" aria-hidden="true" /> AI 提取{/if}
+      </Button>
+      <Button variant="outline" size="sm" disabled={annotations.busy} onclick={openEditor}>
+        <Plus data-icon="inline-start" aria-hidden="true" /> 手动添加
+      </Button>
+    </EmptyState>
+  {:else if !visiblePoints.length && annotations.points.length}
+    <EmptyState icon={GalleryVerticalEnd} title="没有符合当前分类的知识卡片" class="p-5">
+      <Button variant="outline" size="sm" onclick={() => selectFilter("all")}>查看全部卡片</Button>
+    </EmptyState>
   {/if}
   {#each visiblePoints as point (point.point_id)}
     {@const curated = point.status === "curated"}

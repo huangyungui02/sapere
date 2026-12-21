@@ -115,7 +115,7 @@
           <InputGroup.Input
             id="gemini-api-key"
             type={showApiKey ? "text" : "password"}
-            placeholder={settings?.has_saved_gemini_api_key ? "输入新的 API Key 以覆盖…" : "输入 Gemini API Key（AIza…）"}
+            placeholder={settings?.has_saved_gemini_api_key ? "输入新的 API Key 以覆盖" : "输入 Gemini API Key（AIza…）"}
             bind:value={apiKeyInput}
             disabled={busy}
             autocomplete="off"

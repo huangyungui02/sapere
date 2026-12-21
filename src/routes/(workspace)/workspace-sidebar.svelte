@@ -141,7 +141,7 @@
   <nav aria-label="历史思考" class="mt-1 min-h-0 flex-1 overflow-y-auto overscroll-contain pb-3">
     {#if thinking.loading}
       <div role="status" class="flex items-center gap-2 px-2 py-2 text-xs text-muted-foreground">
-        <Spinner /> 正在读取…
+        <Spinner /> 正在读取
       </div>
     {/if}
     <ul class="flex flex-col gap-0.5">

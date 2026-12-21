@@ -5,6 +5,7 @@
   import { tick } from "svelte";
   import { Archive, BookmarkCheck, ChevronRight, Folder, Inbox, Layers, Search, Sparkles, X } from "@lucide/svelte";
   import { Button } from "#lib/components/ui/button/index.js";
+  import EmptyState from "#lib/components/empty-state.svelte";
   import { Spinner } from "#lib/components/ui/spinner/index.js";
   import * as InputGroup from "#lib/components/ui/input-group/index.js";
   import * as Select from "#lib/components/ui/select/index.js";
@@ -192,7 +193,7 @@
     </header>
 
     <div bind:this={listViewport} class="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-      <div class="mx-auto w-full max-w-4xl px-5 pb-8 sm:px-8 lg:px-6 xl:px-10">
+      <div class="mx-auto flex min-h-full w-full max-w-4xl flex-col px-5 pb-8 sm:px-8 lg:px-6 xl:px-10">
         {#if filtered.length}
           <ul class="divide-y divide-border">
             {#each filtered as point (point.point_id)}
@@ -221,16 +222,20 @@
               </li>
             {/each}
           </ul>
+        {:else if workspace.pending?.kind === "load-library"}
+          <div role="status" class="flex flex-1 items-center justify-center gap-2 text-sm text-muted-foreground"><Spinner /> 正在加载知识库</div>
+        {:else if term}
+          <EmptyState icon={Search} title="没有符合搜索条件的知识卡片" description="试试其他关键词，或清除搜索。" class="p-6">
+            <Button variant="outline" size="sm" onclick={clearSearch}>清除搜索</Button>
+          </EmptyState>
+        {:else if available.length}
+          <EmptyState icon={selected.icon} title="此处暂无知识卡片" class="p-6">
+            <Button variant="outline" size="sm" onclick={() => selectNavigation("all")}>查看全部卡片</Button>
+          </EmptyState>
         {:else}
-          <div class="flex flex-col items-center gap-3 py-24 text-center text-muted-foreground">
-            <selected.icon class="size-7" aria-hidden="true" />
-            <p class="text-sm">
-              {term ? "没有符合搜索条件的知识卡片" : available.length ? "此处暂无知识卡片" : "从资料中提取或手动添加的知识卡片将汇集在这里。"}
-            </p>
-            {#if term}
-              <Button variant="outline" size="sm" onclick={clearSearch}>清除搜索</Button>
-            {/if}
-          </div>
+          <EmptyState icon={Layers} title="还没有知识卡片" description="从资料中提取或手动添加的知识卡片将汇集在这里。" class="p-6">
+            <Button variant="outline" size="sm" disabled={busy} href="/">前往资料库</Button>
+          </EmptyState>
         {/if}
       </div>
     </div>

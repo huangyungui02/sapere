@@ -10,7 +10,7 @@
     streaming,
     pendingUserMessage,
     streamingReply,
-    status = "正在思考…",
+    status = "正在思考",
     assistantContext,
   }: {
     messages: PointMessage[];

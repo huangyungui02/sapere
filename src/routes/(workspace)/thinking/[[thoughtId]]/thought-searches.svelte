@@ -1,5 +1,6 @@
 <script lang="ts">
   import { ChevronRight, Search } from "@lucide/svelte";
+  import EmptyState from "#lib/components/empty-state.svelte";
   import { Spinner } from "#lib/components/ui/spinner/index.js";
   import type { ThoughtSearch } from "#lib/types.js";
   import type { SvelteSet } from "svelte/reactivity";
@@ -45,7 +46,7 @@
     <div class="flex flex-col gap-2 border-t px-3 py-3">
       {#if search.result?.kind === "matches"}
         {#if search.result.points.length === 0}
-          <p class="text-muted-foreground">未找到相关知识卡片。</p>
+          <EmptyState title="未找到相关知识卡片" class="p-3" />
         {:else}
           <ul class="flex flex-col divide-y divide-border">
             {#each search.result.points as point (point.point_id)}
@@ -62,7 +63,7 @@
       {:else if search.result?.kind === "text"}
         <p class="wrap-anywhere whitespace-pre-wrap">{search.result.text}</p>
       {:else}
-        <p class="text-muted-foreground">正在查找可能相关的观点…</p>
+        <p class="text-muted-foreground">正在查找可能相关的观点</p>
       {/if}
     </div>
   </details>

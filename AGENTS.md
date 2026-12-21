@@ -34,6 +34,8 @@ Sapere 是本地优先的个人知识库。当前支持 EPUB 章节切分、Mark
 
 - UI 风格保持简约、优雅、美观。
 - 优先复用 shadcn-svelte 组件及其变体。页面布局、间距和响应式行为优先用 Tailwind CSS 工具类，颜色使用主题语义令牌。自定义 CSS 只用于工具类和组件难以覆盖的场景。
+- 页面、列表和面板的空状态优先使用 shadcn-svelte Empty 组件，按场景提供图标、简短说明和操作入口。
+- 加载和处理状态使用 Spinner 配合简短文案，状态文字和普通输入提示末尾避免添加省略号。
 - Markdown 正文沿用 [shadcn-svelte Typeset](https://www.shadcn-svelte.com/docs/typeset)。样式表位于 `src/routes/typeset.css`，由 `src/routes/layout.css` 导入，正文容器使用 `typeset` 类。
 
 ## 开发命令
@@ -43,3 +45,9 @@ Sapere 是本地优先的个人知识库。当前支持 EPUB 章节切分、Mark
 - 开发版图片位于项目根目录 `.sapere-dev/books/`，开发数据库由本地服务管理。正式版数据库和图片位于 Tauri 应用本地数据目录。
 - `pnpm check` 检查前端类型。
 - `cargo check --locked --manifest-path src-tauri/Cargo.toml` 检查 Rust 后端。
+
+## 参考文档维护
+
+- [references/readme.md](references/readme.md) 是功能实现参考文档的索引。修改功能前查看索引，了解对应参考文档及其涵盖范围。
+- 若改动涉及索引中列出的内容，应在同一次改动中同步更新所有相关的 `references/` 文档，使业务规则、流程、数据结构和代码位置与实际实现一致。
+- 新增、移动或删除参考文档时，同步更新 `references/readme.md`。

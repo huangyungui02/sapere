@@ -121,7 +121,7 @@ impl Library {
         let show = self
             .find_podcast_metadata(episode.metadata.podcast.clone())
             .await?
-            .ok_or("这期单集所属的节目已从书库删除。")?;
+            .ok_or("这期单集所属的节目已从资料库删除。")?;
         let episodes = self.episodes(episode.metadata.podcast.clone()).await?;
         Ok(Some(PodcastEpisode {
             metadata: episode.metadata,
@@ -171,7 +171,7 @@ impl Library {
         self.save_imported_episode(show, &episode).await?;
         self.episode_preview(&episode.episode_id)
             .await?
-            .ok_or_else(|| "书库中没有这期播客。".into())
+            .ok_or_else(|| "资料库中没有这期播客。".into())
     }
 
     async fn save_imported_episode(
@@ -217,13 +217,13 @@ impl Library {
             .ok_or("这个播客节目没有已导入的单集。")?;
         self.episode_preview(&latest.episode_id)
             .await?
-            .ok_or_else(|| "书库中没有这期播客。".into())
+            .ok_or_else(|| "资料库中没有这期播客。".into())
     }
 
     pub async fn open_episode(&self, episode_id: &str) -> Result<PodcastEpisode, String> {
         self.find_episode(episode_id)
             .await?
-            .ok_or_else(|| "书库中没有这期播客。".into())
+            .ok_or_else(|| "资料库中没有这期播客。".into())
     }
 
     pub async fn extract_podcast(
@@ -235,7 +235,7 @@ impl Library {
         let podcast = self
             .find_episode(episode_id)
             .await?
-            .ok_or("书库中没有这期播客。")?;
+            .ok_or("资料库中没有这期播客。")?;
 
         if podcast
             .transcript
@@ -293,7 +293,7 @@ impl Library {
             .and_then(|mut response| response.take(0))
             .map_err(database_error)?;
         if updated.is_empty() {
-            return Err("这期播客已从书库删除或已完成转录。".into());
+            return Err("这期播客已从资料库删除或已完成转录。".into());
         }
         Ok(())
     }
@@ -316,7 +316,7 @@ impl Library {
             .await
             .and_then(|mut response| response.take(0))
             .map_err(database_error)?;
-        let podcast = podcast.ok_or("书库中没有这期播客。")?;
+        let podcast = podcast.ok_or("资料库中没有这期播客。")?;
         let delete_points = point_retention.delete_statement();
         let mutation = self
             .source_topic_deletion(

@@ -63,7 +63,7 @@
       <Dialog.Footer>
         <Button type="button" variant="outline" disabled={submitting} onclick={() => (open = false)}>取消</Button>
         <Button type="submit" disabled={busy || submitting || !inputUrl.trim()}>
-          {#if submitting}<Spinner data-icon="inline-start" /> 正在添加{:else}添加到书库{/if}
+          {#if submitting}<Spinner data-icon="inline-start" /> 正在添加到资料库{:else}添加到资料库{/if}
         </Button>
       </Dialog.Footer>
     </form>

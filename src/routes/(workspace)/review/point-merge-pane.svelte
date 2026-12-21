@@ -105,7 +105,7 @@
     {#if progress}
       <div role="status" class="flex shrink-0 items-center gap-2 text-sm text-muted-foreground">
         <Spinner />
-        {progress === "drafting" ? "正在生成合并草稿…" : "正在生成向量并保存…"}
+        {progress === "drafting" ? "正在生成合并草稿" : "正在生成向量并保存"}
       </div>
     {/if}
     {#if error}

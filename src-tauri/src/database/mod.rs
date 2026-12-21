@@ -143,5 +143,5 @@ where
 }
 
 pub(super) fn database_error(error: surrealdb::Error) -> String {
-    format!("书库数据库操作失败：{error}")
+    format!("资料库数据库操作失败：{error}")
 }

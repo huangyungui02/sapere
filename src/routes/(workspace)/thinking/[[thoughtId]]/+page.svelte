@@ -63,16 +63,12 @@
   });
 </script>
 
-<div class="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
-  <header class="flex h-14 shrink-0 items-center gap-3 border-b px-5 sm:px-8">
-    <h1 class="truncate text-sm font-medium" title={thinking.active?.title}>
-      {thinking.active?.title ?? "新的思考"}
-    </h1>
-  </header>
+<div class={["flex min-h-0 min-w-0 flex-1 flex-col bg-background", thinking.loaded && !thinking.loading && !hasConversation && "overflow-y-auto"]}>
+  <h1 class="sr-only">{thinking.active?.title ?? "新的思考"}</h1>
 
   {#if thinking.loading}
     <div class="flex flex-1 items-center justify-center gap-2 text-sm text-muted-foreground" role="status">
-      <Spinner /> 正在读取思考记录…
+      <Spinner /> 正在读取思考记录
     </div>
   {:else if !thinking.loaded}
     <div class="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
@@ -80,55 +76,53 @@
       <Button variant="outline" size="sm" onclick={() => void thinking.load()}>重试</Button>
     </div>
   {:else}
-    <div
-      bind:this={scrollArea}
-      class="min-h-0 flex-1 overflow-y-auto overscroll-contain"
-      onscroll={() => {
-        if (scrollArea) {
-          followConversation = scrollArea.scrollHeight - scrollArea.scrollTop - scrollArea.clientHeight < 48;
-        }
-      }}
-    >
+    <div class={["flex min-w-0 flex-col", hasConversation ? "min-h-0 flex-1" : "my-auto shrink-0 py-8"]}>
       {#if hasConversation}
-        <div class="px-4 py-8 sm:px-8">
-          <div class="mx-auto w-full max-w-2xl">
-            <ChatConversation
-              {messages}
-              label="思考记录"
-              streaming={thinking.streaming}
-              pendingUserMessage={thinking.pendingMessage}
-              streamingReply={thinking.reply}
-              status={thinking.searching ? null : "正在思考…"}
-            >
-              {#snippet assistantContext(index)}
-                <ThoughtSearches
-                  searches={index === messages.length ? thinking.pendingSearches : thinking.active?.searches[index] ?? []}
-                  thoughtId={thinking.activeId ?? ""}
-                  expanded={expandedSearches}
-                  {onPoint}
-                />
-              {/snippet}
-            </ChatConversation>
+        <div
+          bind:this={scrollArea}
+          class="min-h-0 flex-1 overflow-y-auto overscroll-contain"
+          onscroll={() => {
+            if (scrollArea) {
+              followConversation = scrollArea.scrollHeight - scrollArea.scrollTop - scrollArea.clientHeight < 48;
+            }
+          }}
+        >
+          <div class="px-4 py-8 sm:px-8">
+            <div class="mx-auto w-full max-w-2xl">
+              <ChatConversation
+                {messages}
+                label="思考记录"
+                streaming={thinking.streaming}
+                pendingUserMessage={thinking.pendingMessage}
+                streamingReply={thinking.reply}
+                status={thinking.searching ? null : "正在思考"}
+              >
+                {#snippet assistantContext(index)}
+                  <ThoughtSearches
+                    searches={index === messages.length ? thinking.pendingSearches : thinking.active?.searches[index] ?? []}
+                    thoughtId={thinking.activeId ?? ""}
+                    expanded={expandedSearches}
+                    {onPoint}
+                  />
+                {/snippet}
+              </ChatConversation>
+            </div>
           </div>
         </div>
       {:else}
-        <div class="flex min-h-full items-end justify-center px-5 pb-8 text-center">
-          <h2 class="text-2xl font-medium tracking-tight sm:text-3xl">今天想思考什么？</h2>
-        </div>
+        <h2 class="mb-5 px-4 text-center text-xl font-medium tracking-tight sm:text-2xl">今天想思考什么？</h2>
       {/if}
-    </div>
 
-    {#if thinking.error}
-      <p role="alert" class="mx-auto w-full max-w-2xl px-4 pb-2 text-sm text-destructive sm:px-8">
-        {thinking.error}
-      </p>
-    {/if}
+      {#if thinking.error}
+        <p role="alert" class="mx-auto w-full max-w-2xl px-4 pb-2 text-sm text-destructive sm:px-8">
+          {thinking.error}
+        </p>
+      {/if}
 
-    <div class={["shrink-0", !hasConversation && "mb-[min(32vh,15rem)]"]}>
       <ChatInput
         {models}
         bind:draft={thinking.draft}
-        placeholder="输入你的问题…"
+        placeholder="输入你的问题"
         showQuickPrompts={false}
         sending={thinking.streaming}
         busy={thinking.sending || thinking.mutating}

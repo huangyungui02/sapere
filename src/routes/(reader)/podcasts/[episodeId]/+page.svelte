@@ -14,16 +14,16 @@
 
   async function extractTranscript() {
     const episodeId = episode.episode_id;
-    await workspace.run({ kind: "extract-transcript", message: "正在准备提取文字稿…" }, async (updateProgress) => {
+    await workspace.run({ kind: "extract-transcript", message: "正在准备提取文字稿" }, async (updateProgress) => {
       const progress = new Channel<PodcastExtractProgress>((update) => {
         if (update.stage === "downloading") {
           const downloaded = (update.bytes / 1_000_000).toFixed(1);
           const size = update.total ? `${downloaded} / ${(update.total / 1_000_000).toFixed(1)} MB` : `${downloaded} MB`;
-          updateProgress(`正在下载播客音频… ${size}`);
+          updateProgress(`正在下载播客音频 ${size}`);
         } else if (update.stage === "uploading") {
-          updateProgress("正在上传音频…");
+          updateProgress("正在上传音频");
         } else if (update.stage === "transcribing") {
-          updateProgress("正在转录播客…");
+          updateProgress("正在转录播客");
         }
       });
       try {

@@ -3,7 +3,8 @@
   import { getWorkspaceContext } from "#lib/workspace/workspace-context.js";
   import AddLinkDialog from "./add-link-dialog.svelte";
   import { convertFileSrc, invoke, isTauri } from "@tauri-apps/api/core";
-  import { Plus, Podcast, Trash2, Video } from "@lucide/svelte";
+  import { BookOpen, Plus, Podcast, Trash2, Video } from "@lucide/svelte";
+  import EmptyState from "#lib/components/empty-state.svelte";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Spinner } from "#lib/components/ui/spinner/index.js";
   import * as ContextMenu from "#lib/components/ui/context-menu/index.js";
@@ -41,7 +42,7 @@
       return;
     }
     let bookId = "";
-    if (await workspace.run({ kind: "import-book", message: "正在导入 EPUB…" }, async () => {
+    if (await workspace.run({ kind: "import-book", message: "正在导入 EPUB" }, async () => {
       const book = await invoke<BookPreview>("import_epub", await file.arrayBuffer(), {
         headers: { "x-epub-filename": encodeURIComponent(file.name) },
       });
@@ -69,7 +70,7 @@
     }
     const importing = "url" in source;
     let episodeId = "";
-    const opened = await workspace.run({ kind: importing ? "import-podcast" : "open-podcast", message: importing ? "正在读取小宇宙单集…" : "正在打开播客…" }, async () => {
+    const opened = await workspace.run({ kind: importing ? "import-podcast" : "open-podcast", message: importing ? "正在读取小宇宙单集" : "正在打开播客" }, async () => {
       const episode = await invoke<PodcastItem>(importing ? "import_podcast" : "open_podcast", source);
       episodeId = episode.episode_id;
       if (importing) await workspace.refreshPodcasts();
@@ -84,7 +85,7 @@
       return false;
     }
     let videoId = "";
-    const imported = await workspace.run({ kind: "import-video", message: "正在读取 YouTube 视频…" }, async () => {
+    const imported = await workspace.run({ kind: "import-video", message: "正在读取 YouTube 视频" }, async () => {
       const video = await invoke<YoutubeVideo>("import_youtube_video", { url });
       videoId = video.video_id;
       await workspace.refreshVideos();
@@ -131,22 +132,24 @@
 <AddLinkDialog bind:open={linkDialogOpen} source={linkSource} {busy}
   onSubmit={(url) => linkSource === "youtube" ? importYoutube(url) : openPodcast({ url })} />
 
-{#snippet sectionHeader(id: string, title: string, count: string, action: string, onclick: () => void, importing = false)}
+{#snippet sectionHeader(id: string, title: string, count: string, action: string, onclick: () => void, hasItems: boolean, importing = false)}
   <div class="flex flex-wrap items-center justify-between gap-3">
     <div class="flex items-center gap-2">
       <h2 {id} class="text-xl font-semibold tracking-tight">{title}</h2>
-      <Button
-        variant="secondary"
-        size="icon-xs"
-        class="rounded-full"
-        aria-label={action}
-        title={action}
-        disabled={busy}
-        {onclick}
-      >
-        {#if importing}<Spinner aria-label="正在导入" />{:else}<Plus aria-hidden="true" />{/if}
-      </Button>
-      {#if importing}<span role="status" class="text-xs text-muted-foreground">正在导入…</span>{/if}
+      {#if hasItems}
+        <Button
+          variant="secondary"
+          size="icon-xs"
+          class="rounded-full"
+          aria-label={action}
+          title={action}
+          disabled={busy}
+          {onclick}
+        >
+          {#if importing}<Spinner aria-label="正在导入" />{:else}<Plus aria-hidden="true" />{/if}
+        </Button>
+        {#if importing}<span role="status" class="text-xs text-muted-foreground">正在导入</span>{/if}
+      {/if}
     </div>
     <span class="text-xs tabular-nums text-muted-foreground">{count}</span>
   </div>
@@ -158,13 +161,13 @@
       <header class="mb-8 flex flex-wrap items-center justify-between gap-4 border-b pb-5">
         <h1 class="text-2xl font-semibold tracking-tight">资料库</h1>
         {#if workspace.pending?.kind === "load-library"}
-          <span role="status" class="flex items-center gap-2 text-sm text-muted-foreground"><Spinner /> 正在打开资料库…</span>
+          <span role="status" class="flex items-center gap-2 text-sm text-muted-foreground"><Spinner /> 正在打开资料库</span>
         {/if}
       </header>
 
-      <div class="flex flex-col gap-10 pb-8">
+      <div class="flex flex-col gap-8 pb-8">
         <section aria-labelledby="shelf-books-title" class="flex flex-col gap-4">
-          {@render sectionHeader("shelf-books-title", "书籍", `${books.length} 本`, "导入 EPUB", onImportEpub, workspace.pending?.kind === "import-book")}
+          {@render sectionHeader("shelf-books-title", "书籍", `${books.length} 本`, "导入 EPUB", onImportEpub, Boolean(books.length), workspace.pending?.kind === "import-book")}
           {#if books.length}
             <ul class="grid grid-cols-2 gap-x-5 gap-y-7 @sm:grid-cols-3 @lg:grid-cols-4 @2xl:grid-cols-5 @4xl:grid-cols-6">
               {#each books as book (book.book_id)}
@@ -238,13 +241,17 @@
                 </li>
               {/each}
             </ul>
-          {:else}
-            <p class="text-sm text-muted-foreground">暂无书籍</p>
+          {:else if workspace.pending?.kind !== "load-library"}
+            <EmptyState icon={BookOpen} title="还没有书籍" description="导入 EPUB 电子书，开始阅读。" class="min-h-48 border p-4">
+              <Button variant="outline" size="sm" disabled={busy} onclick={onImportEpub}>
+                {#if workspace.pending?.kind === "import-book"}<Spinner data-icon="inline-start" /> 正在导入{:else}<Plus data-icon="inline-start" aria-hidden="true" /> 导入 EPUB{/if}
+              </Button>
+            </EmptyState>
           {/if}
         </section>
 
         <section aria-labelledby="shelf-podcasts-title" class="flex flex-col gap-4">
-          {@render sectionHeader("shelf-podcasts-title", "播客", `${podcasts.length} 档`, "添加播客", () => openLinkDialog("podcast"))}
+          {@render sectionHeader("shelf-podcasts-title", "播客", `${podcasts.length} 档`, "添加播客", () => openLinkDialog("podcast"), Boolean(podcasts.length))}
           {#if podcasts.length}
             <ul class="grid grid-cols-1 gap-3 @lg:grid-cols-2 @3xl:grid-cols-3">
               {#each podcasts as podcast (podcast.podcast_id)}
@@ -298,13 +305,17 @@
                 </li>
               {/each}
             </ul>
-          {:else}
-            <p class="text-sm text-muted-foreground">暂无播客</p>
+          {:else if workspace.pending?.kind !== "load-library"}
+            <EmptyState icon={Podcast} title="还没有播客" description="添加小宇宙播客单集链接。" class="min-h-48 border p-4">
+              <Button variant="outline" size="sm" disabled={busy} onclick={() => openLinkDialog("podcast")}>
+                <Plus data-icon="inline-start" aria-hidden="true" /> 添加播客
+              </Button>
+            </EmptyState>
           {/if}
         </section>
 
         <section aria-labelledby="shelf-videos-title" class="flex flex-col gap-4">
-          {@render sectionHeader("shelf-videos-title", "视频", `${videos.length} 部`, "添加视频", () => openLinkDialog("youtube"))}
+          {@render sectionHeader("shelf-videos-title", "视频", `${videos.length} 部`, "添加视频", () => openLinkDialog("youtube"), Boolean(videos.length))}
           {#if videos.length}
             <ul class="grid grid-cols-1 gap-3 @lg:grid-cols-2 @3xl:grid-cols-3">
               {#each youtubeChannels as channel (channel.id)}
@@ -337,8 +348,12 @@
                 </li>
               {/each}
             </ul>
-          {:else}
-            <p class="text-sm text-muted-foreground">暂无视频</p>
+          {:else if workspace.pending?.kind !== "load-library"}
+            <EmptyState icon={Video} title="还没有视频" description="添加 YouTube 视频链接。" class="min-h-48 border p-4">
+              <Button variant="outline" size="sm" disabled={busy} onclick={() => openLinkDialog("youtube")}>
+                <Plus data-icon="inline-start" aria-hidden="true" /> 添加视频
+              </Button>
+            </EmptyState>
           {/if}
         </section>
       </div>

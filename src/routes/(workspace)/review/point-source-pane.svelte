@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { X } from "@lucide/svelte";
+  import { X, FileText, Layers, FileX } from "@lucide/svelte";
+  import EmptyState from "#lib/components/empty-state.svelte";
   import PointSourceLabel from "../point-source-label.svelte";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Spinner } from "#lib/components/ui/spinner/index.js";
@@ -62,7 +63,7 @@
       <div class="grid h-full place-items-center p-8">
         <div class="flex items-center gap-2 text-sm text-muted-foreground">
           <Spinner class="size-4" />
-          <span>正在加载来源…</span>
+          <span>正在加载来源</span>
         </div>
       </div>
     {:else if source?.kind === "book_chapter"}
@@ -87,7 +88,7 @@
           {/each}
         </ol>
       {:else}
-        <p class="p-6 text-sm text-muted-foreground">这项资料没有可用的文字稿。</p>
+        <EmptyState icon={FileText} title="暂无文字稿" class="min-h-full p-6" />
       {/if}
     {:else if source?.kind === "merged"}
       {#if mergedSources.length}
@@ -100,10 +101,10 @@
           {/each}
         </ol>
       {:else}
-        <p class="p-6 text-sm text-muted-foreground">暂无可查看的来源。</p>
+        <EmptyState icon={Layers} title="暂无可查看的来源" class="min-h-full p-6" />
       {/if}
     {:else if source?.kind === "deleted"}
-      <p class="p-6 text-sm text-muted-foreground">原文已被删除。</p>
+      <EmptyState icon={FileX} title="原文已被删除" class="min-h-full p-6" />
     {:else}
       <p class="p-6 text-sm text-muted-foreground">未能加载来源。</p>
     {/if}

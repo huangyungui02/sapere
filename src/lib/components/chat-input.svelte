@@ -28,7 +28,7 @@
   let {
     models,
     draft = $bindable(""),
-    placeholder = "围绕这条卡片和原文继续提问…",
+    placeholder = "围绕这条卡片和原文继续提问",
     showQuickPrompts,
     sending,
     busy,

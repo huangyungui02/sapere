@@ -5,6 +5,7 @@
   import { snapshot } from "$app/navigation";
   import TranscriptPane from "./transcript-pane.svelte";
   import { Button } from "#lib/components/ui/button/index.js";
+  import EmptyState from "#lib/components/empty-state.svelte";
   import { Spinner } from "#lib/components/ui/spinner/index.js";
   import type { ContentChatSource, GeminiModelInfo, TranscriptSegment } from "#lib/types.js";
   import type { ReaderAnnotations, PointFilter } from "./reader-annotations.js";
@@ -124,22 +125,22 @@
             {#if media.segments?.length}
               <TranscriptPane segments={media.segments} onSeek={media.onSeek} />
             {:else}
-              <div class="flex flex-col items-start gap-3 overflow-y-auto p-5 sm:px-8">
-                <p class="text-sm text-muted-foreground">
-                  {source.kind === "video" && media.segments
-                    ? "这部视频目前没有公开文字稿。"
-                    : "提取文字稿后即可生成摘要、AI 提取知识卡片和开始 AI 对话。"}
-                </p>
-                {#if media.progress}
-                  <div role="status" class="flex items-center gap-2 text-sm text-muted-foreground">
-                    <Spinner class="shrink-0" />
-                    <span>{media.progress}</span>
-                  </div>
-                {:else}
-                  <Button variant="outline" size="sm" disabled={media.busy} onclick={media.onExtract}>
-                    {source.kind === "video" && media.segments ? "重新检查文字稿" : "提取文字稿"}
-                  </Button>
-                {/if}
+              <div class="flex min-h-0 flex-1 flex-col overflow-y-auto">
+                <EmptyState icon={FileText}
+                  title={source.kind === "video" && media.segments ? "暂无公开文字稿" : "还没有文字稿"}
+                  description={source.kind === "video" && media.segments ? "可以稍后重新检查视频的文字稿。" : "提取文字稿后即可生成摘要、知识卡片和开始 AI 对话。"}
+                  class="p-6">
+                  {#if media.progress}
+                    <div role="status" class="flex items-center gap-2 text-sm text-muted-foreground">
+                      <Spinner class="shrink-0" />
+                      <span>{media.progress}</span>
+                    </div>
+                  {:else}
+                    <Button variant="outline" size="sm" disabled={media.busy} onclick={media.onExtract}>
+                      {source.kind === "video" && media.segments ? "重新检查文字稿" : "提取文字稿"}
+                    </Button>
+                  {/if}
+                </EmptyState>
               </div>
             {/if}
           </Tabs.Content>

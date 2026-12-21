@@ -3,6 +3,8 @@
   import { onMount, tick } from "svelte";
   import ChatConversation from "#lib/components/chat-conversation.svelte";
   import ChatInput from "#lib/components/chat-input.svelte";
+  import { MessageCircle } from "@lucide/svelte";
+  import EmptyState from "#lib/components/empty-state.svelte";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Spinner } from "#lib/components/ui/spinner/index.js";
   import type { ContentChatSource, GeminiModelInfo, PointChatDelta, PointMessage, ThinkingLevel } from "#lib/types.js";
@@ -81,7 +83,7 @@
   >
     {#if loading}
       <p role="status" class="flex items-center gap-2 text-sm text-muted-foreground">
-        <Spinner class="size-4" /> 正在读取对话…
+        <Spinner class="size-4" /> 正在读取对话
       </p>
     {:else if messages.length || pendingMessage}
       <ChatConversation
@@ -92,9 +94,7 @@
         streamingReply={reply}
       />
     {:else if historyLoaded}
-      <p class="text-sm text-muted-foreground">
-        {source.kind === "chapter" ? "可以围绕本章原文提问。" : "可以围绕本篇文字稿提问。"}
-      </p>
+      <EmptyState icon={MessageCircle} title="开始 AI 对话" description={source.kind === "chapter" ? "可以围绕本章原文提问。" : "可以围绕本篇文字稿提问。"} class="min-h-full p-4" />
     {/if}
   </div>
 
@@ -110,7 +110,7 @@
   <ChatInput
     {models}
     bind:draft
-    placeholder="输入你的问题…"
+    placeholder="输入你的问题"
     showQuickPrompts={false}
     sending={Boolean(pendingMessage)}
     busy={!historyLoaded}
