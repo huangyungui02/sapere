@@ -26,7 +26,7 @@ just dev
 
 ### 章节提炼
 
-在启动 Sapere 的终端设置 `GEMINI_API_KEY`，然后运行 `just dev`。导入 EPUB 后，打开书籍并点击「提炼章节」。Sapere 通过内置 Gemini 客户端（`providers::gemini`）并发把所有待处理章节的标题和 Markdown 文本发给 Gemini 4 Hydrogen（`gemini-4-hydrogen`，思考档位为 Low）。
+在启动 Sapere 的终端设置 `GEMINI_API_KEY`，然后运行 `just dev`。导入 EPUB 后，打开书籍并点击「提炼章节」。Sapere 通过内置 Gemini 客户端（`providers::gemini`）并发把所有待处理章节的标题和 Markdown 文本发给 Gemini Helium（`gemini-helium`，思考档位为 Minimal）。
 
 Gemini 参考书名和作者，为每个正文章节提炼最多五条可独立阅读的要点，并生成忠于本章内容的中文摘要（提示词要求不超过 300 字）。封面、前言、参考文献等标记为「非正文」。每章完成后会立即保存，遇到错误时可以继续提炼尚未处理的章节。
 
@@ -35,7 +35,7 @@ Gemini 参考书名和作者，为每个正文章节提炼最多五条可独立�
 ## 小宇宙播客与转录
 
 1. 点击「添加播客」并粘贴小宇宙公开单集链接（`/episode/…`），Sapere 会解析单集标题、主播、节目名、简介与原始音频链接并存入书库，页面直接在线播放，不在本地持久化大体积音频文件。
-2. 点击「转录播客」后，后端会将音频流式下载到系统匿名临时文件，同时用 Gemini 4 Hydrogen 从节目标题和详情提取人名、机构名与专业术语。通过 Gemini Files API 上传完整原始音频，将词表作为 `custom_vocabulary` 传给 Gemini Transcribe 1（`gemini-transcribe-1`，Verbatim 模式与词级时间戳），在后台生成逐字稿。词表提取失败时直接转录。
+2. 点击「转录播客」后，后端会将音频流式下载到系统匿名临时文件，同时用 Gemini Helium 从节目标题和详情提取人名、机构名与专业术语。通过 Gemini Files API 上传完整原始音频，将词表作为 `custom_vocabulary` 传给 Gemini Transcribe 1（`gemini-transcribe-1`，Verbatim 模式与词级时间戳），在后台生成逐字稿。词表提取失败时直接转录。
 3. 转录完成后按词级时间戳、句末标点和停顿将原文划分为段落，将完整逐字稿存入 `episode.transcript`，并自动清理所有本地匿名临时文件与 Gemini 远端临时文件。
 4. 转录完成后，宽屏下会在播客页面右侧独立分栏展示转录文本，支持独立滚动与一键复制。
 

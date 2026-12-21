@@ -8,10 +8,14 @@ use schemars::JsonSchema;
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 
-pub(crate) use models::{GeminiModelInfo, ThinkingLevel, thinking_levels_for_model};
+pub(crate) use models::{
+    GeminiModelInfo, ThinkingLevel, is_supported_chat_model, thinking_levels_for_model,
+};
 pub(crate) use transcription::{TranscribedText, WordInfo};
 
 const BASE_URL: &str = "https://generativelanguage.googleapis.com";
+pub(crate) const DEFAULT_MODEL: &str = "gemini-helium";
+pub(crate) const DEFAULT_THINKING_LEVEL: ThinkingLevel = ThinkingLevel::Minimal;
 const EMBEDDING_MODEL: &str = "models/gemini-embedding-2";
 pub(crate) const EMBEDDING_DIMENSIONS: usize = 768;
 

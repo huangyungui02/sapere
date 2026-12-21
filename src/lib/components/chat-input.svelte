@@ -43,8 +43,8 @@
     onSend: (text: string, model: string | null, thinking: ThinkingLevel | null) => void;
   } = $props();
 
-  let selectedModelId = $state("gemini-4-hydrogen");
-  let selectedThinking = $state<ThinkingLevel | "">("low");
+  let selectedModelId = $state("gemini-helium");
+  let selectedThinking = $state<ThinkingLevel | "">("");
 
   const currentModel = $derived(
     models.find((item) => item.id === selectedModelId) ?? models[0] ?? null,

@@ -10,7 +10,7 @@ Sapere 是本地优先的个人知识库。当前支持 EPUB 章节切分、Mark
 | 前端 | Svelte 5、SvelteKit、TypeScript、Tailwind CSS、shadcn-svelte，使用 pnpm |
 | EPUB 解析 | 从 EPUB 的导航目录和阅读顺序定位原始章节，Xberg 将章节内容转换为 Markdown |
 | Markdown | Marked 将 Markdown 转成 HTML，DOMPurify 清理 HTML，shadcn-svelte Typeset 负责正文排版 |
-| 摘要、知识卡片与播客转录 | Rust 后端通过 `providers::gemini`（`reqwest`）直接调用 Gemini API：摘要与知识卡片用 Gemini 4 Hydrogen（`gemini-4-hydrogen`，思考档位 Low），播客转录用 Gemini Transcribe 1（`gemini-transcribe-1`，Verbatim 模式与词级时间戳，整段音频一次提交），同时用 Gemini 4 Hydrogen 从节目详情提取自定义词表 |
+| 摘要、知识卡片与播客转录 | Rust 后端通过 `providers::gemini`（`reqwest`）直接调用 Gemini API：摘要与知识卡片用 Gemini Helium（`gemini-helium`，思考档位 Minimal），播客转录用 Gemini Transcribe 1（`gemini-transcribe-1`，Verbatim 模式与词级时间戳，整段音频一次提交），同时用 Gemini Helium 从节目详情提取自定义词表。对话模型支持 Gemini Helium 和 Gemini 4 系列通用模型 |
 | 本地书库 | SurrealDB 存书籍与章节，开发版通过 WebSocket 连接本机服务，正式版使用嵌入式 SurrealKV。图片存于书库目录 |
 
 ## 当前开发阶段

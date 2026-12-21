@@ -10,7 +10,10 @@ use surrealdb::types::{RecordId, SurrealValue, Table, Value};
 
 use crate::{
     podcast::{TranscriptSegment, format_transcript},
-    providers::gemini::{ChatTurn, GeminiClient, ThinkingLevel, thinking_levels_for_model},
+    providers::gemini::{
+        ChatTurn, DEFAULT_MODEL, DEFAULT_THINKING_LEVEL, GeminiClient, ThinkingLevel,
+        is_supported_chat_model, thinking_levels_for_model,
+    },
 };
 
 use super::{
@@ -22,7 +25,6 @@ use super::{
 mod merges;
 pub(crate) use merges::{MergedPointDeletion, PointChanges};
 
-const CHAT_MODEL: &str = "gemini-4-hydrogen";
 pub(super) const MAX_MESSAGE_CHARS: usize = 2000;
 const MIN_POINT_SIMILARITY: f64 = 0.9;
 
@@ -699,16 +701,12 @@ fn validate_point_id(point_id: &str) -> Result<(), String> {
 
 pub(super) fn resolve_chat_model(model: Option<&str>) -> Result<&str, String> {
     let Some(raw) = model.map(str::trim).filter(|value| !value.is_empty()) else {
-        return Ok(CHAT_MODEL);
+        return Ok(DEFAULT_MODEL);
     };
-    if raw.len() <= 128
-        && raw
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
-    {
+    if is_supported_chat_model(raw) {
         return Ok(raw);
     }
-    Err("无效的模型名称。".into())
+    Err("请选择 Gemini Helium 或 Gemini 4 系列对话模型。".into())
 }
 
 pub(super) fn resolve_thinking_level(
@@ -822,6 +820,27 @@ mod tests {
 
     async fn offline(_: serde_json::Value) -> Result<ImportPlan, String> {
         Err("offline".into())
+    }
+
+    #[test]
+    fn resolves_only_supported_chat_models() {
+        assert_eq!(resolve_chat_model(None).unwrap(), DEFAULT_MODEL);
+        assert_eq!(
+            resolve_chat_model(Some("gemini-helium")).unwrap(),
+            "gemini-helium"
+        );
+        assert_eq!(
+            resolve_chat_model(Some("gemini-4-neon")).unwrap(),
+            "gemini-4-neon"
+        );
+        for model in [
+            "gemini-3.8-flash",
+            "gemini-2.5-pro",
+            "gemini-5-pro",
+            "gemini-4-neon-image",
+        ] {
+            assert!(resolve_chat_model(Some(model)).is_err());
+        }
     }
 
     #[test]

@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use super::{BASE_URL, GeminiClient, http_error};
+use super::{BASE_URL, DEFAULT_MODEL, DEFAULT_THINKING_LEVEL, GeminiClient, http_error};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -137,6 +137,18 @@ pub(crate) fn thinking_levels_for_model(
     model_id: &str,
 ) -> (Vec<ThinkingLevel>, Option<ThinkingLevel>) {
     let id = model_id.trim().to_ascii_lowercase();
+    if id == "gemini-helium" {
+        return (
+            vec![
+                ThinkingLevel::Minimal,
+                ThinkingLevel::Low,
+                ThinkingLevel::Medium,
+                ThinkingLevel::High,
+                ThinkingLevel::Xhigh,
+            ],
+            Some(DEFAULT_THINKING_LEVEL),
+        );
+    }
     if id.starts_with("gemini-4-neon") || id.starts_with("gemini-4-hydrogen") {
         return (
             vec![
@@ -154,44 +166,39 @@ pub(crate) fn thinking_levels_for_model(
             Some(ThinkingLevel::Low),
         );
     }
-    if id.starts_with("gemini-3.8-")
-        || id.starts_with("gemini-3.1-pro")
-        || id.starts_with("gemini-3-pro")
-    {
-        return (
-            vec![ThinkingLevel::Low, ThinkingLevel::Medium, ThinkingLevel::High],
-            Some(ThinkingLevel::Low),
-        );
-    }
-    if id.starts_with("gemini-3") {
-        return (
-            vec![
-                ThinkingLevel::Minimal,
-                ThinkingLevel::Low,
-                ThinkingLevel::Medium,
-                ThinkingLevel::High,
-            ],
-            Some(ThinkingLevel::Low),
-        );
-    }
-    if id.starts_with("gemini-2.5-") {
-        return (
-            vec![ThinkingLevel::Low, ThinkingLevel::Medium, ThinkingLevel::High],
-            Some(ThinkingLevel::Low),
-        );
-    }
     (Vec::new(), None)
 }
 
 fn is_chat_model(id: &str, display_name: &str, methods: &[String]) -> bool {
-    if !methods.iter().any(|method| method == "generateContent") {
+    methods.iter().any(|method| method == "generateContent")
+        && is_supported_chat_model(id)
+        && !has_excluded_marker(&display_name.to_ascii_lowercase())
+}
+
+pub(crate) fn is_supported_chat_model(id: &str) -> bool {
+    if id.len() > 128
+        || !id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+    {
         return false;
     }
-    let lower_id = id.to_ascii_lowercase();
-    let lower_name = display_name.to_ascii_lowercase();
-    if !lower_id.starts_with("gemini-") {
+    let id = id.to_ascii_lowercase();
+    if id != "gemini-helium"
+        && !id
+            .strip_prefix("gemini-4-")
+            .is_some_and(|suffix| !suffix.is_empty())
+    {
         return false;
     }
+    !has_excluded_marker(&id)
+        && !id
+            .rsplit('-')
+            .next()
+            .is_some_and(|suffix| suffix.len() >= 3 && suffix.bytes().all(|b| b.is_ascii_digit()))
+}
+
+fn has_excluded_marker(value: &str) -> bool {
     const EXCLUDED: &[&str] = &[
         "banana",
         "transcribe",
@@ -212,82 +219,27 @@ fn is_chat_model(id: &str, display_name: &str, methods: &[String]) -> bool {
         "aqa",
         "exp-",
     ];
-    if EXCLUDED
-        .iter()
-        .any(|needle| lower_id.contains(needle) || lower_name.contains(needle))
-    {
-        return false;
-    }
-    if lower_id
-        .rsplit('-')
-        .next()
-        .is_some_and(|suffix| suffix.len() >= 3 && suffix.bytes().all(|b| b.is_ascii_digit()))
-    {
-        return false;
-    }
-    true
-}
-
-fn parse_minor_version(id: &str, prefix: &str) -> (u32, u32, bool) {
-    let rest = id.strip_prefix(prefix).unwrap_or_default();
-    let version_part = rest.split('-').next().unwrap_or_default();
-    let (major, minor) = match version_part.split_once('.') {
-        Some((maj, min)) => (
-            maj.parse::<u32>().unwrap_or(0),
-            min.parse::<u32>().unwrap_or(0),
-        ),
-        None => (version_part.parse::<u32>().unwrap_or(0), 0),
-    };
-    let is_stable = !id.contains("preview");
-    (major, minor, is_stable)
+    EXCLUDED.iter().any(|needle| value.contains(needle))
 }
 
 fn curate_models(mut models: Vec<GeminiModelInfo>) -> Vec<GeminiModelInfo> {
-    models.sort_by(|a, b| model_sort_key(&a.id).cmp(&model_sort_key(&b.id)));
+    models.sort_by_cached_key(|model| model_sort_key(&model.id));
     models.dedup_by(|a, b| a.id == b.id);
-
-    let mut curated: Vec<GeminiModelInfo> = models
-        .iter()
-        .filter(|m| {
-            let id = m.id.to_ascii_lowercase();
-            id.starts_with("gemini-3")
-                || id.starts_with("gemini-4-")
-                || id.starts_with("gemini-5-")
-        })
-        .cloned()
-        .collect();
-
-    if curated.is_empty() {
-        curated = models
-            .into_iter()
-            .filter(|m| m.id.to_ascii_lowercase().starts_with("gemini-2.5-"))
-            .collect();
-    }
-
-    curated.sort_by(|a, b| model_sort_key(&a.id).cmp(&model_sort_key(&b.id)));
-    curated.dedup_by(|a, b| a.id == b.id);
-    curated
+    models
 }
 
-fn model_sort_key(id: &str) -> (u8, std::cmp::Reverse<(u32, u32, bool)>, String) {
+fn model_sort_key(id: &str) -> (u8, bool, String) {
     let lower = id.to_ascii_lowercase();
-    let tier = if lower == "gemini-4-hydrogen" {
+    let tier = if lower == DEFAULT_MODEL {
         0
-    } else if lower == "gemini-4-neon" {
+    } else if lower == "gemini-4-hydrogen" {
         1
-    } else if lower.starts_with("gemini-5-") {
-        0
-    } else if lower.starts_with("gemini-4-") {
+    } else if lower == "gemini-4-neon" {
         2
-    } else if lower.starts_with("gemini-3") {
-        3
-    } else if lower.starts_with("gemini-2.5") {
-        4
     } else {
-        5
+        3
     };
-    let version = parse_minor_version(&lower, "gemini-");
-    (tier, std::cmp::Reverse(version), lower)
+    (tier, lower.contains("preview"), lower)
 }
 
 #[cfg(test)]
@@ -298,9 +250,15 @@ mod tests {
     fn curates_official_chat_models_and_filters_specialized_variants() {
         let methods = vec!["generateContent".to_owned()];
         let samples = [
+            ("gemini-4-argon", "Gemini 4 Argon"),
+            ("gemini-helium", "Gemini Helium"),
             ("gemini-4-hydrogen", "Gemini 4 Hydrogen"),
             ("gemini-4-neon", "Gemini 4 Neon"),
             ("gemini-4-carbon", "Gemini 4 Carbon"),
+            ("gemini-4-neon-image", "Gemini 4 Neon Image"),
+            ("gemini-4-neon-001", "Gemini 4 Neon 001"),
+            ("gemini-4-preview-audio", "Gemini 4 Preview Audio"),
+            ("gemini-5-pro", "Gemini 5 Pro"),
             ("gemini-3-flash-preview", "Gemini 3 Flash Preview"),
             ("gemini-3.1-flash-lite", "Gemini 3.1 Flash Lite"),
             ("gemini-3.1-pro-preview", "Gemini 3.1 Pro Preview"),
@@ -333,20 +291,28 @@ mod tests {
             })
             .collect();
 
-        let ids: Vec<String> = curate_models(filtered).into_iter().map(|m| m.id).collect();
+        let curated = curate_models(filtered);
+        let helium = &curated[0];
+        assert_eq!(
+            helium.thinking_levels,
+            vec![
+                ThinkingLevel::Minimal,
+                ThinkingLevel::Low,
+                ThinkingLevel::Medium,
+                ThinkingLevel::High,
+                ThinkingLevel::Xhigh,
+            ]
+        );
+        assert_eq!(helium.default_thinking, Some(ThinkingLevel::Minimal));
+        let ids: Vec<String> = curated.into_iter().map(|m| m.id).collect();
         assert_eq!(
             ids,
             vec![
+                "gemini-helium",
                 "gemini-4-hydrogen",
                 "gemini-4-neon",
+                "gemini-4-argon",
                 "gemini-4-carbon",
-                "gemini-3.8-flash",
-                "gemini-3.7-flash",
-                "gemini-3.6-flash",
-                "gemini-3.5-flash",
-                "gemini-3.1-flash-lite",
-                "gemini-3.1-pro-preview",
-                "gemini-3-flash-preview",
             ]
         );
     }
