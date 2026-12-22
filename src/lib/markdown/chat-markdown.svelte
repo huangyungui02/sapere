@@ -1,17 +1,18 @@
 <script lang="ts">
-  import { Streamdown } from "svelte-streamdown";
-  import Math from "svelte-streamdown/math";
+  import { renderChatMarkdown } from "#lib/markdown/render-markdown.js";
+
   let { content, complete }: { content: string; complete: boolean } = $props();
+
+  const uid = $props.id();
+  const rendered = $derived(
+    renderChatMarkdown(content, {
+      complete,
+      footnotePrefix: `fn-${uid}`,
+    }),
+  );
 </script>
 
-<Streamdown
-  {content}
-  static={complete}
-  baseTheme="shadcn"
-  components={{ math: Math }}
-  katexConfig={{ output: "htmlAndMathml", throwOnError: false }}
-  class="min-w-0 px-1 text-[0.9375rem]/7 wrap-anywhere"
-  allowedLinkPrefixes={["https://", "http://", "mailto:"]}
-  allowedImagePrefixes={[]}
-  blockedLink="label"
-/>
+<div class="typeset min-w-0 px-1 text-[0.9375rem]/7 wrap-anywhere">
+  <!-- eslint-disable-next-line svelte/no-at-html-tags -->
+  {@html rendered}
+</div>

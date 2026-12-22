@@ -4,8 +4,6 @@
 @import "shadcn-svelte/tailwind.css";
 @import "@fontsource-variable/inter";
 
-@source "../../node_modules/svelte-streamdown/dist";
-
 @custom-variant dark (&:is(.dark *));
 
 :root {
