@@ -3,7 +3,7 @@
   import { Button } from "#lib/components/ui/button/index.js";
   import { Spinner } from "#lib/components/ui/spinner/index.js";
   import * as Empty from "#lib/components/ui/empty/index.js";
-  import { renderMarkdown } from "#lib/markdown/render-markdown.js";
+  import Markdown from "#lib/components/markdown.svelte";
   import type { ReaderAnnotations } from "./reader-annotations.js";
 
   let { annotations, canGenerate }: {
@@ -13,7 +13,6 @@
 
   let open = $state(false);
   let generating = $state(false);
-  const renderedSummary = $derived(annotations.summary ? renderMarkdown(annotations.summary) : "");
 
   async function generate() {
     if (generating || annotations.busy || !canGenerate) return;
@@ -34,8 +33,7 @@
       <ChevronRight class="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-90" aria-hidden="true" />
     </summary>
     <article class="typeset wrap-anywhere px-4 pb-5 text-[0.9375rem] sm:px-5 sm:text-base">
-      <!-- eslint-disable-next-line svelte/no-at-html-tags -->
-      {@html renderedSummary}
+      <Markdown content={annotations.summary} />
     </article>
   </details>
 {:else}

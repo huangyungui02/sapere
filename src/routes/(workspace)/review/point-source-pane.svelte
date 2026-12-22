@@ -5,7 +5,7 @@
   import { Button } from "#lib/components/ui/button/index.js";
   import { Spinner } from "#lib/components/ui/spinner/index.js";
   import { formatTimestamp } from "#lib/format-timestamp.js";
-  import { renderMarkdown } from "#lib/markdown/render-markdown.js";
+  import Markdown from "#lib/components/markdown.svelte";
   import type { PointItem, PointSource } from "#lib/types.js";
 
   let {
@@ -20,9 +20,6 @@
     onClose: () => void;
   } = $props();
 
-  const renderedHtml = $derived(
-    source?.kind === "book_chapter" ? renderMarkdown(source.markdown, source.directory) : "",
-  );
   const mergedSources = $derived(
     source?.kind === "merged"
       ? source.points.flatMap((point) => {
@@ -69,8 +66,7 @@
     {:else if source?.kind === "book_chapter"}
       <div class="mx-auto max-w-3xl px-5 py-6 sm:px-8 sm:py-8">
         <article class="typeset wrap-anywhere text-[0.9375rem] sm:text-base">
-          <!-- eslint-disable-next-line svelte/no-at-html-tags -->
-          {@html renderedHtml}
+          <Markdown content={source.markdown} directory={source.directory} />
         </article>
       </div>
     {:else if (source?.kind === "podcast" || source?.kind === "video")}

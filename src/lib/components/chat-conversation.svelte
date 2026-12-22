@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Spinner } from "#lib/components/ui/spinner/index.js";
-  import ChatMarkdown from "#lib/markdown/chat-markdown.svelte";
+  import Markdown from "#lib/components/markdown.svelte";
   import type { PointMessage } from "#lib/types.js";
   import type { Snippet } from "svelte";
 
@@ -36,7 +36,9 @@
     {:else}
       <div class="flex flex-col gap-2">
         {@render assistantContext?.(idx)}
-        <ChatMarkdown content={msg.content} complete />
+        <div class="typeset min-w-0 px-1 text-[0.9375rem]/7 wrap-anywhere">
+          <Markdown content={msg.content} />
+        </div>
       </div>
     {/if}
   {/each}
@@ -52,7 +54,9 @@
     <div class="flex flex-col gap-2">
       {@render assistantContext?.(messages.length)}
       {#if streamingReply}
-        <ChatMarkdown content={streamingReply} complete={false} />
+        <div class="typeset min-w-0 px-1 text-[0.9375rem]/7 wrap-anywhere">
+          <Markdown content={streamingReply} streaming />
+        </div>
       {:else if status}
         <div role="status" class="flex items-center gap-2 px-1 py-1 text-sm text-muted-foreground">
           <Spinner class="size-4" />

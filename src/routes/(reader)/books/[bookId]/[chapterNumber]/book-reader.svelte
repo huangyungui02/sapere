@@ -1,6 +1,6 @@
 <script lang="ts">
   import ReaderLayout from "../../../reader-layout.svelte";
-  import { renderMarkdown } from "#lib/markdown/render-markdown.js";
+  import Markdown from "#lib/components/markdown.svelte";
   import type { BookPreview, GeminiModelInfo } from "#lib/types.js";
   import type { ReaderAnnotations } from "../../../reader-annotations.js";
 
@@ -19,9 +19,6 @@
   let reader = $state<HTMLElement>();
 
   const chapter = $derived(book.chapters[selected]);
-  const renderedHtml = $derived(
-    chapter ? renderMarkdown(chapter.markdown, book.directory) : "",
-  );
   const hideChapterHeading = $derived(
     Boolean(chapter && markdownStartsWithTitle(chapter.markdown, chapter.title)),
   );
@@ -58,8 +55,7 @@
 >
   {#if chapter}
     <article class="typeset wrap-anywhere text-[0.9375rem] sm:text-base">
-      <!-- eslint-disable-next-line svelte/no-at-html-tags -->
-      {@html renderedHtml}
+      <Markdown content={chapter.markdown} directory={book.directory} />
     </article>
   {/if}
 </ReaderLayout>
