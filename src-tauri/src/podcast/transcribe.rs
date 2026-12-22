@@ -6,7 +6,8 @@ use serde::Deserialize;
 use crate::{
     podcast::{ExtractProgress, TranscriptSegment},
     providers::gemini::{
-        DEFAULT_MODEL, DEFAULT_THINKING_LEVEL, GeminiClient, TranscribedText, WordInfo,
+        DEFAULT_MODEL, DEFAULT_THINKING_LEVEL, GeminiClient, TranscribedText, TranscriptionClient,
+        WordInfo,
     },
 };
 
@@ -51,7 +52,7 @@ pub(crate) async fn extract_vocabulary(
 pub(crate) async fn transcribe_audio_file(
     source: File,
     extension: &str,
-    client: &GeminiClient,
+    client: &TranscriptionClient,
     vocabulary: &[String],
     report: Arc<dyn Fn(ExtractProgress) + Send + Sync>,
 ) -> Result<Vec<TranscriptSegment>, String> {

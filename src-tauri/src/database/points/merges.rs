@@ -71,7 +71,7 @@ impl Library {
                 .collect::<Result<Vec<_>, _>>()?
         };
         let input = serde_json::to_string(&points).map_err(|error| error.to_string())?;
-        let client = GeminiClient::new(self.resolve_gemini_api_key().await?)?;
+        let client = GeminiClient::new(self.resolve_gemini_api_key().await?);
         let draft: MergeDraft = client
             .generate_json(
                 DEFAULT_MODEL,
@@ -97,7 +97,7 @@ impl Library {
     ) -> Result<Point, String> {
         let records = merge_records(point_ids)?;
         let content = merge_content(content)?;
-        let client = GeminiClient::new(self.resolve_gemini_api_key().await?)?;
+        let client = GeminiClient::new(self.resolve_gemini_api_key().await?);
         let embedding = client
             .embed_points(&[content.to_owned()])
             .await?

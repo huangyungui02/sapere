@@ -1,11 +1,12 @@
 use std::{borrow::Cow, time::Duration};
 
+use rig_core::message::Message;
 use serde::Deserialize;
 use surrealdb::types::{RecordId, SurrealValue};
 
 use crate::{
     podcast::{TranscriptSegment, format_transcript, xiaoyuzhou},
-    providers::gemini::{ChatTurn, GeminiClient},
+    providers::gemini::GeminiClient,
     youtube,
 };
 
@@ -104,27 +105,23 @@ impl Library {
         let mut messages = context.chat_messages.unwrap_or_default();
         let mut turns: Vec<_> = messages
             .iter()
-            .map(|item| ChatTurn {
-                role: if item.role == "assistant" {
-                    "model"
+            .map(|item| {
+                if item.role == "assistant" {
+                    Message::assistant(item.content.clone())
                 } else {
-                    "user"
-                },
-                text: item.content.clone(),
+                    Message::user(item.content.clone())
+                }
             })
             .collect();
-        turns.push(ChatTurn {
-            role: "user",
-            text: message.to_owned(),
-        });
+        turns.push(Message::user(message));
 
         let user_timestamp = now_millis();
-        let client = GeminiClient::new(self.resolve_gemini_api_key().await?)?;
+        let client = GeminiClient::new(self.resolve_gemini_api_key().await?);
         let reply = client
             .stream_chat(
                 model,
                 &instruction,
-                &turns,
+                turns,
                 thinking,
                 Duration::from_secs(120),
                 |piece| {

@@ -5,7 +5,7 @@ use surrealdb::types::{Datetime, RecordId, SurrealValue};
 
 use crate::{
     podcast::{ExtractProgress, TranscriptSegment, transcribe, xiaoyuzhou},
-    providers::gemini::GeminiClient,
+    providers::gemini::{GeminiClient, TranscriptionClient},
 };
 
 use super::{
@@ -244,7 +244,9 @@ impl Library {
         {
             return Ok(podcast);
         }
-        let gemini = GeminiClient::new(self.resolve_gemini_api_key().await?)?;
+        let api_key = self.resolve_gemini_api_key().await?;
+        let gemini = GeminiClient::new(api_key.clone());
+        let transcription = TranscriptionClient::new(api_key)?;
         let metadata = serde_json::json!({
             "title": podcast.metadata.title,
             "author": podcast.metadata.author.as_ref().or(podcast.show.author.as_ref()),
@@ -259,16 +261,14 @@ impl Library {
             &podcast.metadata.audio_extension,
             move |bytes, total| download_report(ExtractProgress::Downloading { bytes, total }),
         );
-        let (temp_audio, vocabulary) = futures::future::join(
-            download,
-            transcribe::extract_vocabulary(&gemini, &metadata),
-        )
-        .await;
+        let (temp_audio, vocabulary) =
+            futures::future::join(download, transcribe::extract_vocabulary(&gemini, &metadata))
+                .await;
 
         let segments = transcribe::transcribe_audio_file(
             temp_audio?,
             &podcast.metadata.audio_extension,
-            &gemini,
+            &transcription,
             &vocabulary,
             report,
         )

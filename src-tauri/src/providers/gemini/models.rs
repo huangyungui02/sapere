@@ -1,8 +1,9 @@
 use std::time::Duration;
 
+use rig_core::completion::Effort;
 use serde::{Deserialize, Serialize};
 
-use super::client::{BASE_URL, DEFAULT_MODEL, DEFAULT_THINKING_LEVEL, GeminiClient, http_error};
+use super::client::{DEFAULT_MODEL, DEFAULT_THINKING_LEVEL, GeminiClient, rig_error};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -15,16 +16,6 @@ pub(crate) enum ThinkingLevel {
 }
 
 impl ThinkingLevel {
-    pub(super) fn as_str(self) -> &'static str {
-        match self {
-            Self::Minimal => "MINIMAL",
-            Self::Low => "LOW",
-            Self::Medium => "MEDIUM",
-            Self::High => "HIGH",
-            Self::Xhigh => "XHIGH",
-        }
-    }
-
     pub(crate) fn parse(value: &str) -> Option<Self> {
         match value.trim().to_ascii_lowercase().as_str() {
             "minimal" => Some(Self::Minimal),
@@ -37,6 +28,18 @@ impl ThinkingLevel {
     }
 }
 
+impl From<ThinkingLevel> for Effort {
+    fn from(level: ThinkingLevel) -> Self {
+        match level {
+            ThinkingLevel::Minimal => Self::Minimal,
+            ThinkingLevel::Low => Self::Low,
+            ThinkingLevel::Medium => Self::Medium,
+            ThinkingLevel::High => Self::High,
+            ThinkingLevel::Xhigh => Self::XHigh,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub(crate) struct GeminiModelInfo {
     pub(crate) id: String,
@@ -45,90 +48,35 @@ pub(crate) struct GeminiModelInfo {
     pub(crate) default_thinking: Option<ThinkingLevel>,
 }
 
-#[derive(Deserialize)]
-struct ListModelsResponse {
-    #[serde(default)]
-    models: Vec<RawModel>,
-    #[serde(rename = "nextPageToken")]
-    next_page_token: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct RawModel {
-    name: String,
-    #[serde(rename = "displayName", default)]
-    display_name: String,
-    #[serde(rename = "supportedGenerationMethods", default)]
-    supported_generation_methods: Vec<String>,
-}
-
 impl GeminiClient {
     pub(crate) async fn list_models(&self) -> Result<Vec<GeminiModelInfo>, String> {
-        let mut results = Vec::new();
-        let mut page_token: Option<String> = None;
-
-        for _ in 0..5 {
-            let mut url = format!("{BASE_URL}/v1beta/models?pageSize=200");
-            if let Some(token) = page_token.as_deref() {
-                url.push_str("&pageToken=");
-                url.push_str(
-                    &percent_encoding::utf8_percent_encode(
-                        token,
-                        percent_encoding::NON_ALPHANUMERIC,
-                    )
-                    .to_string(),
-                );
-            }
-
-            let resp = tokio::time::timeout(
-                Duration::from_secs(15),
-                self.http
-                    .get(&url)
-                    .header("x-goog-api-key", &self.api_key)
-                    .send(),
-            )
+        let models = tokio::time::timeout(Duration::from_secs(15), self.rig.list_models())
             .await
             .map_err(|_| "获取 Gemini 模型列表超时。".to_owned())?
-            .map_err(|_| "无法连接到 Gemini 获取模型列表。".to_owned())?;
-
-            let status = resp.status();
-            let body = resp
-                .text()
-                .await
-                .map_err(|_| "读取 Gemini 模型列表失败。".to_owned())?;
-            if !status.is_success() {
-                return Err(http_error(status, "获取模型列表"));
-            }
-
-            let page: ListModelsResponse = serde_json::from_str(&body)
-                .map_err(|_| "Gemini 返回了无效的模型列表。".to_owned())?;
-            for raw in page.models {
-                let id = raw.name.strip_prefix("models/").unwrap_or(&raw.name).trim();
-                let display_name = if raw.display_name.trim().is_empty() {
-                    id.to_owned()
+            .map_err(|error| rig_error(error, "获取模型列表"))?;
+        // Rig does not expose supportedGenerationMethods; curate chat models by ID and display name.
+        let results = models
+            .data
+            .into_iter()
+            .filter_map(|model| {
+                let display_name = model.display_name().trim();
+                let display_name = if display_name.is_empty() {
+                    model.id.clone()
                 } else {
-                    raw.display_name.trim().to_owned()
+                    display_name.to_owned()
                 };
-                if id.is_empty()
-                    || !is_chat_model(id, &display_name, &raw.supported_generation_methods)
-                {
-                    continue;
+                if !is_chat_model(&model.id, &display_name) {
+                    return None;
                 }
-                let (thinking_levels, default_thinking) = thinking_levels_for_model(id);
-                results.push(GeminiModelInfo {
-                    id: id.to_owned(),
+                let (thinking_levels, default_thinking) = thinking_levels_for_model(&model.id);
+                Some(GeminiModelInfo {
+                    id: model.id,
                     display_name,
                     thinking_levels,
                     default_thinking,
-                });
-            }
-
-            match page.next_page_token.filter(|token| !token.is_empty()) {
-                Some(token) => page_token = Some(token),
-                None => break,
-            }
-        }
-
+                })
+            })
+            .collect();
         Ok(curate_models(results))
     }
 }
@@ -162,17 +110,19 @@ pub(crate) fn thinking_levels_for_model(
     }
     if id.starts_with("gemini-4-") {
         return (
-            vec![ThinkingLevel::Low, ThinkingLevel::Medium, ThinkingLevel::High],
+            vec![
+                ThinkingLevel::Low,
+                ThinkingLevel::Medium,
+                ThinkingLevel::High,
+            ],
             Some(ThinkingLevel::Low),
         );
     }
     (Vec::new(), None)
 }
 
-fn is_chat_model(id: &str, display_name: &str, methods: &[String]) -> bool {
-    methods.iter().any(|method| method == "generateContent")
-        && is_supported_chat_model(id)
-        && !has_excluded_marker(&display_name.to_ascii_lowercase())
+fn is_chat_model(id: &str, display_name: &str) -> bool {
+    is_supported_chat_model(id) && !has_excluded_marker(&display_name.to_ascii_lowercase())
 }
 
 pub(crate) fn is_supported_chat_model(id: &str) -> bool {
@@ -248,7 +198,6 @@ mod tests {
 
     #[test]
     fn curates_official_chat_models_and_filters_specialized_variants() {
-        let methods = vec!["generateContent".to_owned()];
         let samples = [
             ("gemini-4-argon", "Gemini 4 Argon"),
             ("gemini-helium", "Gemini Helium"),
@@ -279,7 +228,7 @@ mod tests {
 
         let filtered: Vec<GeminiModelInfo> = samples
             .into_iter()
-            .filter(|(id, name)| is_chat_model(id, name, &methods))
+            .filter(|(id, name)| is_chat_model(id, name))
             .map(|(id, name)| {
                 let (thinking_levels, default_thinking) = thinking_levels_for_model(id);
                 GeminiModelInfo {

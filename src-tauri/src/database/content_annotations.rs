@@ -61,7 +61,7 @@ impl Library {
             return Ok(summary.clone());
         }
         let input = source_input(&context, SUMMARY_PROMPT)?;
-        let client = GeminiClient::new(self.resolve_gemini_api_key().await?)?;
+        let client = GeminiClient::new(self.resolve_gemini_api_key().await?);
         let result: Summary = client
             .generate_json(
                 DEFAULT_MODEL,
@@ -105,7 +105,7 @@ impl Library {
         let context = self.load_content_context(source, record.clone()).await?;
         let input = source_input(&context, POINTS_PROMPT)?;
         let api_key = self.resolve_gemini_api_key().await?;
-        let client = GeminiClient::new(api_key.clone())?;
+        let client = GeminiClient::new(api_key.clone());
         let result: ExtractedPoints = client
             .generate_json(
                 DEFAULT_MODEL,

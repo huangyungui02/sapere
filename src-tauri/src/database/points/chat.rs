@@ -1,5 +1,6 @@
 use std::{sync::Arc, time::Duration};
 
+use rig_core::message::Message;
 use serde::Serialize;
 use surrealdb::types::RecordId;
 
@@ -7,7 +8,7 @@ use crate::{
     database::Library,
     podcast::format_transcript,
     providers::gemini::{
-        ChatTurn, DEFAULT_MODEL, GeminiClient, ThinkingLevel, is_supported_chat_model,
+        DEFAULT_MODEL, GeminiClient, ThinkingLevel, is_supported_chat_model,
         thinking_levels_for_model,
     },
 };
@@ -61,12 +62,12 @@ impl Library {
         let turns = build_chat_turns(&point.content, &point.messages, user_text);
 
         let user_timestamp = now_millis();
-        let client = GeminiClient::new(api_key)?;
+        let client = GeminiClient::new(api_key);
         let assistant_text = client
             .stream_chat(
                 resolved_model,
                 &system_instruction,
-                &turns,
+                turns,
                 resolved_thinking,
                 Duration::from_secs(120),
                 |piece| {
@@ -120,28 +121,26 @@ pub(in crate::database) fn resolve_thinking_level(
     default_level.or_else(|| supported.first().copied())
 }
 
-fn build_chat_turns(content: &str, messages: &[PointMessage], user_text: &str) -> Vec<ChatTurn> {
-    let mut turns: Vec<ChatTurn> = messages
+fn build_chat_turns(content: &str, messages: &[PointMessage], user_text: &str) -> Vec<Message> {
+    messages
         .iter()
-        .map(|msg| ChatTurn {
-            role: if msg.role == "assistant" {
-                "model"
+        .map(|message| (message.role.as_str(), message.content.as_str()))
+        .chain(std::iter::once(("user", user_text)))
+        .enumerate()
+        .map(|(index, (role, text))| {
+            // Keep the card context on the first turn across follow-ups.
+            let text = if index == 0 {
+                format!("【当前知识卡片】\n{content}\n\n【读者问题】\n{text}")
             } else {
-                "user"
-            },
-            text: msg.content.clone(),
+                text.to_owned()
+            };
+            if role == "assistant" {
+                Message::assistant(text)
+            } else {
+                Message::user(text)
+            }
         })
-        .collect();
-    turns.push(ChatTurn {
-        role: "user",
-        text: user_text.to_owned(),
-    });
-    // Keep the source system instruction identical across cards and the first turn stable across follow-ups.
-    turns[0].text = format!(
-        "【当前知识卡片】\n{content}\n\n【读者问题】\n{}",
-        turns[0].text
-    );
-    turns
+        .collect()
 }
 
 fn build_chat_system_instruction(source_title: &str, source: &PointSource) -> String {
@@ -242,16 +241,20 @@ mod tests {
         ];
         let follow_up = build_chat_turns("卡片正文", &history, "追问");
 
-        assert_eq!(first[0].role, "user");
         assert_eq!(
-            first[0].text,
-            "【当前知识卡片】\n卡片正文\n\n【读者问题】\n第一个问题"
+            first,
+            vec![Message::user(
+                "【当前知识卡片】\n卡片正文\n\n【读者问题】\n第一个问题"
+            )]
         );
-        assert_eq!(follow_up[0].text, first[0].text);
-        assert_eq!(follow_up[1].role, "model");
-        assert_eq!(follow_up[1].text, "回答");
-        assert_eq!(follow_up[2].role, "user");
-        assert_eq!(follow_up[2].text, "追问");
+        assert_eq!(
+            follow_up,
+            vec![
+                first[0].clone(),
+                Message::assistant("回答"),
+                Message::user("追问")
+            ]
+        );
     }
 
     #[test]

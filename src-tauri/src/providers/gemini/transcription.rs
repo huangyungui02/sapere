@@ -1,9 +1,27 @@
-use std::time::Duration;
+use std::{fs::File, time::Duration};
 
+use reqwest::Client;
 use serde::Deserialize;
 use serde_json::json;
 
-use super::client::{BASE_URL, GeminiClient, UploadedFile, http_error};
+use super::client::http_error;
+
+const BASE_URL: &str = "https://generativelanguage.googleapis.com";
+
+#[derive(Deserialize)]
+struct UploadedFileResponse {
+    file: UploadedFile,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct UploadedFile {
+    pub(crate) name: String,
+    pub(crate) uri: String,
+    #[serde(default)]
+    pub(crate) state: String,
+    #[serde(rename = "mimeType", default)]
+    pub(crate) mime_type: String,
+}
 
 const TRANSCRIBE_MODEL: &str = "gemini-transcribe-1";
 
@@ -51,7 +69,125 @@ pub(crate) enum WordInfo {
     Other,
 }
 
-impl GeminiClient {
+pub(crate) struct TranscriptionClient {
+    http: Client,
+    api_key: String,
+}
+
+impl TranscriptionClient {
+    pub(crate) fn new(api_key: String) -> Result<Self, String> {
+        let http = Client::builder()
+            .connect_timeout(Duration::from_secs(20))
+            .timeout(Duration::from_secs(600))
+            .build()
+            .map_err(|error| format!("无法初始化 Gemini 转录客户端：{error}"))?;
+        Ok(Self { http, api_key })
+    }
+
+    pub(crate) async fn upload_file(
+        &self,
+        file: File,
+        size_bytes: u64,
+        mime_type: &str,
+        display_name: &str,
+    ) -> Result<UploadedFile, String> {
+        let init = self
+            .http
+            .post(format!("{BASE_URL}/upload/v1beta/files"))
+            .header("x-goog-api-key", &self.api_key)
+            .header("X-Goog-Upload-Protocol", "resumable")
+            .header("X-Goog-Upload-Command", "start")
+            .header(
+                "X-Goog-Upload-Header-Content-Length",
+                size_bytes.to_string(),
+            )
+            .header("X-Goog-Upload-Header-Content-Type", mime_type)
+            .header("Content-Type", "application/json")
+            .body(json!({ "file": { "display_name": display_name } }).to_string())
+            .send()
+            .await
+            .map_err(|_| "无法连接到 Gemini 上传音频。请检查网络后重试。".to_owned())?;
+        let status = init.status();
+        if !status.is_success() {
+            return Err(http_error(status, "音频上传初始化"));
+        }
+        let upload_url = init
+            .headers()
+            .get("x-goog-upload-url")
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_owned)
+            .ok_or_else(|| "Gemini 未返回音频上传地址。".to_owned())?;
+
+        let tokio_file = tokio::fs::File::from_std(file);
+        let upload = self
+            .http
+            .post(upload_url)
+            .header("Content-Length", size_bytes.to_string())
+            .header("X-Goog-Upload-Offset", "0")
+            .header("X-Goog-Upload-Command", "upload, finalize")
+            .timeout(Duration::from_secs(3600))
+            .body(reqwest::Body::from(tokio_file))
+            .send()
+            .await
+            .map_err(|_| "上传播客音频到 Gemini 时连接中断。".to_owned())?;
+        let status = upload.status();
+        let body = upload
+            .text()
+            .await
+            .map_err(|_| "读取 Gemini 上传响应失败。".to_owned())?;
+        if !status.is_success() {
+            return Err(http_error(status, "音频上传"));
+        }
+        if let Ok(wrapped) = serde_json::from_str::<UploadedFileResponse>(&body) {
+            Ok(wrapped.file)
+        } else {
+            serde_json::from_str::<UploadedFile>(&body)
+                .map_err(|_| "Gemini 返回了无法解析的上传响应。".to_owned())
+        }
+    }
+
+    pub(crate) async fn wait_file_active(
+        &self,
+        mut file: UploadedFile,
+    ) -> Result<UploadedFile, String> {
+        for _ in 0..150 {
+            if file.state == "ACTIVE" || file.state.is_empty() {
+                return Ok(file);
+            }
+            if file.state == "FAILED" {
+                return Err("Gemini 处理播客音频失败。".into());
+            }
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            let resp = self
+                .http
+                .get(format!("{BASE_URL}/v1beta/{}", file.name))
+                .header("x-goog-api-key", &self.api_key)
+                .send()
+                .await
+                .map_err(|_| "查询 Gemini 音频状态时连接中断。".to_owned())?;
+            if !resp.status().is_success() {
+                return Err(http_error(resp.status(), "音频状态查询"));
+            }
+            let body = resp
+                .text()
+                .await
+                .map_err(|_| "读取 Gemini 音频状态失败。".to_owned())?;
+            file = serde_json::from_str::<UploadedFile>(&body)
+                .map_err(|_| "Gemini 返回了无效的文件状态。".to_owned())?;
+        }
+        Err("Gemini 处理音频超时。".into())
+    }
+
+    pub(crate) async fn delete_file(&self, name: &str) {
+        let _ = self
+            .http
+            .delete(format!("{BASE_URL}/v1beta/{name}"))
+            .timeout(Duration::from_secs(15))
+            .header("x-goog-api-key", &self.api_key)
+            .send()
+            .await;
+    }
+
     pub(crate) async fn transcribe_file(
         &self,
         file: &UploadedFile,

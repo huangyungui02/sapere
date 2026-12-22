@@ -241,7 +241,7 @@ pub(crate) async fn list_gemini_models(
     let Ok(api_key) = library.resolve_gemini_api_key().await else {
         return Ok(Vec::new());
     };
-    let client = GeminiClient::new(api_key)?;
+    let client = GeminiClient::new(api_key);
     Ok(client.list_models().await.unwrap_or_default())
 }
 

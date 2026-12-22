@@ -33,7 +33,7 @@ async fn generate<T: DeserializeOwned + JsonSchema>(
     instructions: &str,
     timeout: Duration,
 ) -> Result<T, String> {
-    let client = GeminiClient::new(api_key)?;
+    let client = GeminiClient::new(api_key);
     client
         .generate_json(
             DEFAULT_MODEL,

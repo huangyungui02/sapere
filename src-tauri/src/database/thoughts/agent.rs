@@ -9,7 +9,6 @@ use rig_agent::{
 use rig_core::{
     completion::{Effort, GenerationOptions, ToolAnnotations},
     message::Message,
-    providers::gemini::Gemini,
     streaming::{Item, StreamEvent},
 };
 use serde::{Deserialize, Serialize};
@@ -135,17 +134,10 @@ pub(super) async fn run(
 ) -> Result<(String, Vec<Message>), String> {
     let mut options = GenerationOptions::default();
     if let Some(level) = thinking {
-        options = options.reasoning(match level {
-            ThinkingLevel::Minimal => Effort::Minimal,
-            ThinkingLevel::Low => Effort::Low,
-            ThinkingLevel::Medium => Effort::Medium,
-            ThinkingLevel::High => Effort::High,
-            ThinkingLevel::Xhigh => Effort::XHigh,
-        });
+        options = options.reasoning(Effort::from(level));
     }
-    let embeddings = GeminiClient::new(api_key.clone())?;
-    let client = Gemini::new(api_key);
-    let agent = AgentBuilder::new(client.completion(model))
+    let embeddings = GeminiClient::new(api_key);
+    let agent = AgentBuilder::new(embeddings.completion(model))
         .preamble(INSTRUCTION)
         .options(options)
         .tool(SearchKnowledge { db, embeddings })

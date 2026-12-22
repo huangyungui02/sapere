@@ -385,7 +385,7 @@ mod tests {
             let library = Library::open(root.path(), false).await.unwrap();
             let client = crate::providers::gemini::GeminiClient::new(
                 library.resolve_gemini_api_key().await.unwrap(),
-            ).unwrap();
+            );
             let content = "主动回忆有助于检验理解和巩固记忆。";
             let embedding = client.embed_points(&[content.into()]).await.unwrap().remove(0);
             library.db.query("CREATE point:example SET is_merge = true, status = 'curated', content = $content, embedding = $embedding;")

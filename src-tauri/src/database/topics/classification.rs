@@ -117,7 +117,7 @@ impl Library {
                     .resolve_gemini_api_key()
                     .await
                     .ok()
-                    .and_then(|key| GeminiClient::new(key).ok());
+                    .map(GeminiClient::new);
                 name_topics(&mut plan, client.as_ref()).await;
             }
             progress("正在保存知识主题");

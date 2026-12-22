@@ -193,10 +193,7 @@ async fn point_embeddings(api_key: Option<String>, points: &[String]) -> Vec<Vec
     let Some(api_key) = api_key.filter(|_| !points.is_empty()) else {
         return Vec::new();
     };
-    let result = match GeminiClient::new(api_key) {
-        Ok(client) => client.embed_points(points).await,
-        Err(error) => Err(error),
-    };
+    let result = GeminiClient::new(api_key).embed_points(points).await;
     match result {
         Ok(embeddings) => embeddings,
         Err(error) => {
