@@ -27,7 +27,7 @@
 
 ## 代码位置
 
-- [播客导入、文字稿保存和删除](../src-tauri/src/database/podcasts.rs)、[播客转录流程](../src-tauri/src/podcast/transcription.rs)、[AI 转录服务](../src-tauri/src/ai/transcription/service.rs)
-- [视频导入与删除](../src-tauri/src/database/youtube.rs)
-- [摘要与知识卡片生成](../src-tauri/src/database/content_annotations.rs)、[资料对话](../src-tauri/src/database/content_chat.rs)
+- [播客导入、文字稿保存和删除](../src-tauri/src/podcasts/store.rs)、[播客转录流程](../src-tauri/src/podcasts/transcription.rs)、[AI 转录服务](../src-tauri/src/ai/transcription/service.rs)
+- [视频导入与删除](../src-tauri/src/youtube/store.rs)
+- [摘要生成](../src-tauri/src/content/summary.rs)、[知识卡片提取与添加](../src-tauri/src/content/points.rs)、[资料对话](../src-tauri/src/content/chat.rs)
 - [资料库界面](../src/routes/%28workspace%29/+page.svelte)、[阅读器面板](../src/routes/%28reader%29/reader-panel.svelte)

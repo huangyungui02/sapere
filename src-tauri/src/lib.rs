@@ -1,12 +1,16 @@
 mod ai;
-mod commands;
-mod database;
-mod epub;
-mod podcast;
+mod books;
+mod content;
+mod db;
+mod podcasts;
+mod points;
+mod settings;
+mod thoughts;
+mod topics;
 mod transcript;
 mod youtube;
 
-use database::Library;
+use db::Database;
 use tauri::Manager;
 
 fn application_runtime() -> std::io::Result<tokio::runtime::Runtime> {
@@ -22,7 +26,12 @@ pub fn run() {
     let runtime = application_runtime().expect("error starting the Sapere runtime");
     tauri::async_runtime::set(runtime.handle().clone());
     tauri::Builder::default()
+        .manage(books::BooksState::default())
+        .manage(podcasts::PodcastsState::default())
+        .manage(youtube::YoutubeState::default())
         .manage(youtube::YoutubePlayer::default())
+        .manage(topics::TopicsState::default())
+        .manage(settings::SettingsState::default())
         .setup(|app| {
             let dev = tauri::is_dev();
             let path = if dev {
@@ -32,57 +41,57 @@ pub fn run() {
             };
             app.asset_protocol_scope()
                 .allow_directory(path.join("books"), true)?;
-            let open = tauri::async_runtime::spawn(async move { Library::open(&path, dev).await });
-            let library = tauri::async_runtime::block_on(open)?.map_err(std::io::Error::other)?;
-            app.manage(library);
+            let open = tauri::async_runtime::spawn(async move { Database::open(&path, dev).await });
+            let database = tauri::async_runtime::block_on(open)?.map_err(std::io::Error::other)?;
+            app.manage(database);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            commands::import_epub,
-            commands::get_settings,
-            commands::save_provider,
-            commands::verify_provider,
-            commands::save_model_preferences,
-            commands::cancel_embedding_rebuild,
-            commands::import_podcast,
-            commands::list_podcasts,
-            commands::import_youtube_video,
-            commands::list_youtube_videos,
-            commands::youtube_channel_avatar,
-            commands::open_youtube_video,
-            commands::delete_youtube_video,
-            commands::youtube_player_url,
-            commands::extract_youtube_transcript,
-            commands::open_podcast,
-            commands::open_episode,
-            commands::extract_podcast,
-            commands::delete_podcast,
-            commands::delete_episode,
-            commands::list_books,
-            commands::open_book,
-            commands::generate_summary,
-            commands::extract_points,
-            commands::add_point,
-            commands::delete_book,
-            commands::list_points,
-            commands::list_topics,
-            commands::classify_points,
-            commands::list_similar_points,
-            commands::draft_point_merge,
-            commands::save_point_merge,
-            commands::delete_merged_point,
-            commands::update_point_status,
-            commands::delete_point,
-            commands::get_point_source,
-            commands::list_chat_models,
-            commands::chat_point,
-            commands::get_content_chat,
-            commands::chat_with_content,
-            commands::list_thoughts,
-            commands::create_thought,
-            commands::rename_thought,
-            commands::delete_thought,
-            commands::chat_thought,
+            books::commands::import_epub,
+            books::commands::list_books,
+            books::commands::open_book,
+            books::commands::delete_book,
+            settings::commands::get_settings,
+            settings::commands::save_provider,
+            settings::commands::verify_provider,
+            settings::commands::save_model_preferences,
+            settings::commands::cancel_embedding_rebuild,
+            settings::commands::list_chat_models,
+            podcasts::commands::import_podcast,
+            podcasts::commands::list_podcasts,
+            podcasts::commands::open_podcast,
+            podcasts::commands::open_episode,
+            podcasts::commands::extract_podcast,
+            podcasts::commands::delete_podcast,
+            podcasts::commands::delete_episode,
+            youtube::commands::import_youtube_video,
+            youtube::commands::list_youtube_videos,
+            youtube::commands::youtube_channel_avatar,
+            youtube::commands::open_youtube_video,
+            youtube::commands::delete_youtube_video,
+            youtube::commands::youtube_player_url,
+            youtube::commands::extract_youtube_transcript,
+            content::commands::generate_summary,
+            content::commands::extract_points,
+            content::commands::add_point,
+            content::commands::get_content_chat,
+            content::commands::chat_with_content,
+            points::commands::list_points,
+            points::commands::list_similar_points,
+            points::commands::draft_point_merge,
+            points::commands::save_point_merge,
+            points::commands::delete_merged_point,
+            points::commands::update_point_status,
+            points::commands::delete_point,
+            points::commands::get_point_source,
+            points::commands::chat_point,
+            topics::commands::list_topics,
+            topics::commands::classify_points,
+            thoughts::commands::list_thoughts,
+            thoughts::commands::create_thought,
+            thoughts::commands::rename_thought,
+            thoughts::commands::delete_thought,
+            thoughts::commands::chat_thought,
         ])
         .build(tauri::generate_context!())
         .expect("error building Sapere")
@@ -91,7 +100,7 @@ pub fn run() {
                 let app = app.clone();
                 let shutdown =
                     tauri::async_runtime::spawn(
-                        async move { app.state::<Library>().shutdown().await },
+                        async move { app.state::<Database>().shutdown().await },
                     );
                 match tauri::async_runtime::block_on(shutdown) {
                     Ok(Ok(())) => (),

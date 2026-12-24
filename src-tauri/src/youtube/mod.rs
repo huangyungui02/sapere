@@ -1,11 +1,10 @@
 mod channel;
+pub(crate) mod commands;
 mod player;
+mod store;
 mod transcript;
 mod video;
 
-pub(crate) use channel::fetch_channel_avatar;
 pub(crate) use player::YoutubePlayer;
-pub(crate) use transcript::read_transcript;
-pub(crate) use video::{YoutubeVideo, fetch, is_video_id, video_id};
-#[cfg(test)]
-pub(crate) use video::watch_url;
+pub(crate) use store::{YoutubeState, open_youtube_video};
+pub(crate) use video::is_video_id;

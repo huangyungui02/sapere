@@ -36,7 +36,7 @@
 
 ## 代码位置
 
-- [卡片创建、状态、检索与来源](../src-tauri/src/database/points/store.rs)、[卡片聊天](../src-tauri/src/database/points/chat.rs)
-- [合并草稿、保存与删除](../src-tauri/src/database/points/merges.rs)
-- [知识卡片生成](../src-tauri/src/database/content_annotations.rs)
+- [卡片创建、状态、检索与来源](../src-tauri/src/points/store.rs)、[卡片聊天](../src-tauri/src/points/chat.rs)
+- [合并草稿、保存与删除](../src-tauri/src/points/merges.rs)
+- [知识卡片生成](../src-tauri/src/content/points.rs)
 - [回顾界面](../src/routes/%28workspace%29/review/point-review.svelte)

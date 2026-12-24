@@ -32,4 +32,4 @@
 
 主题归属和向量汇总在同一事务中更新。智能分类基于一致的主题快照计算，提交时校验数据是否发生变化。已完成分类且分类数据与算法均未变化时，复用已有分类结果。
 
-[主题数据库逻辑](../src-tauri/src/database/topics/store.rs) · [智能分类](../src-tauri/src/database/topics/classification.rs) · [向量算法](../src-tauri/src/database/topics/vectors.rs) · [知识库界面](../src/routes/%28workspace%29/knowledge/+page.svelte)
+[主题数据库逻辑](../src-tauri/src/topics/store.rs) · [智能分类](../src-tauri/src/topics/classification.rs) · [向量算法](../src-tauri/src/topics/vectors.rs) · [知识库界面](../src/routes/%28workspace%29/knowledge/+page.svelte)

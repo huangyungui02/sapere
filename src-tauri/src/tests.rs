@@ -2,7 +2,7 @@ use std::io::{Cursor, Write};
 
 use zip::{ZipWriter, write::SimpleFileOptions};
 
-use crate::{epub::analysis::ImportPlan, epub::chapters};
+use crate::books::{analysis::ImportPlan, chapters};
 
 fn epub_without_navigation() -> Vec<u8> {
     zip_epub([
