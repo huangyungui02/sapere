@@ -4,7 +4,11 @@ use reqwest::Client;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::gemini::{TranscribedText, WordInfo};
+use super::COMPATIBLE_PATH;
+use crate::ai::{
+    TranscriptionProgress,
+    transcription::{ReportProgress, TimedText, Timing},
+};
 
 #[derive(Deserialize)]
 struct Transcript {
@@ -34,13 +38,16 @@ struct Word {
     punctuation: String,
 }
 
-pub(crate) async fn transcribe(
+pub(in crate::ai) async fn transcribe(
     api_key: &str,
-    endpoint: &str,
+    base_url: &str,
     model: &str,
     audio_url: &str,
     vocabulary: &[String],
-) -> Result<Vec<TranscribedText>, String> {
+    report: ReportProgress<'_>,
+) -> Result<Vec<TimedText>, String> {
+    let endpoint = base_url.trim_end_matches(COMPATIBLE_PATH);
+    report(TranscriptionProgress::Transcribing);
     let http = Client::builder()
         .timeout(Duration::from_secs(60))
         .build()
@@ -137,7 +144,7 @@ pub(crate) async fn transcribe(
 }
 
 impl Transcript {
-    fn into_timed_text(self) -> Vec<TranscribedText> {
+    fn into_timed_text(self) -> Vec<TimedText> {
         let mut sentences = self
             .transcripts
             .into_iter()
@@ -145,7 +152,7 @@ impl Transcript {
             .collect::<Vec<_>>();
         sentences.sort_by_key(|sentence| sentence.begin_time);
         let mut text = String::new();
-        let mut annotations = Vec::new();
+        let mut timings = Vec::new();
         for sentence in sentences {
             let sentence_start = text.len();
             text.push_str(sentence.text.trim_end());
@@ -163,14 +170,14 @@ impl Transcript {
                 };
                 let start = cursor + offset;
                 let end = start + value.len();
-                annotations.push(timing(start, end, word.begin_time, word.end_time));
+                timings.push(timing(start, end, word.begin_time, word.end_time));
                 cursor = end;
                 if text[cursor..sentence_end].starts_with(&word.punctuation) {
                     cursor += word.punctuation.len();
                 }
             }
             if cursor == sentence_start && sentence_end > sentence_start {
-                annotations.push(timing(
+                timings.push(timing(
                     sentence_start,
                     sentence_end,
                     sentence.begin_time,
@@ -178,16 +185,16 @@ impl Transcript {
                 ));
             }
         }
-        vec![TranscribedText { text, annotations }]
+        vec![TimedText { text, timings }]
     }
 }
 
-fn timing(start: usize, end: usize, begin_ms: u64, end_ms: u64) -> WordInfo {
-    WordInfo::WordInfo {
-        start_index: Some(start),
-        end_index: Some(end),
-        start_offset: Some(format!("{}s", begin_ms as f64 / 1000.0)),
-        end_offset: Some(format!("{}s", end_ms as f64 / 1000.0)),
+fn timing(start_index: usize, end_index: usize, begin_ms: u64, end_ms: u64) -> Timing {
+    Timing {
+        start_index,
+        end_index,
+        start: begin_ms as f64 / 1000.0,
+        end: end_ms as f64 / 1000.0,
     }
 }
 
@@ -209,7 +216,7 @@ mod tests {
         }))
         .unwrap();
         let segments =
-            crate::podcast::transcribe::segment_transcript(transcript.into_timed_text()).unwrap();
+            crate::ai::transcription::segment_transcript(transcript.into_timed_text()).unwrap();
         assert_eq!(segments.len(), 2);
         assert_eq!(segments[0].start_secs, 1);
         assert_eq!(segments[0].text, "大家好。");

@@ -8,10 +8,8 @@ use xberg::{
     extraction::html::{ConversionOptions, convert_html_to_markdown},
 };
 
-use super::{
-    analysis::ImportPlan,
-    toc::{self, ARCHIVE_URL, TocBook},
-};
+use super::toc::{self, ARCHIVE_URL, TocBook};
+use crate::epub::analysis::ImportPlan;
 
 pub const MAX_EPUB_BYTES: usize = 64 * 1024 * 1024;
 const IMAGE_EXTENSIONS: &[&str] = &["jpg", "jpeg", "png", "gif", "webp", "svg", "bmp", "avif"];

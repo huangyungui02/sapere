@@ -1,7 +1,7 @@
 use super::store::Aggregate;
 use surrealdb::types::RecordId;
 
-pub(super) const DIMENSIONS: usize = crate::providers::gemini::EMBEDDING_DIMENSIONS;
+pub(super) const DIMENSIONS: usize = crate::ai::EMBEDDING_DIMENSIONS;
 // Calibrated on 243 active curated Sapere embeddings.
 pub(super) const MIN_SIMILARITY: f64 = 0.80;
 pub(super) const MIN_TOPIC_SIZE: usize = 5;

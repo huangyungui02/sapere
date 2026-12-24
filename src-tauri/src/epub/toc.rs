@@ -125,10 +125,7 @@ impl TocBook {
         })
     }
 
-    pub fn sections(
-        &self,
-        plan: Option<&super::analysis::ImportPlan>,
-    ) -> Option<Vec<Section>> {
+    pub fn sections(&self, plan: Option<&super::analysis::ImportPlan>) -> Option<Vec<Section>> {
         if let Some(plan) = plan
             && let Some(ranges) = self.planned_ranges(plan)
             && let Some(sections) = self.slice_sections(ranges)

@@ -19,6 +19,6 @@ pub(crate) use points::{
     MergedPointDeletion, Point, PointChanges, PointChatDelta, PointMessage, PointRetention,
     PointSource, SimilarPoint,
 };
-pub(crate) use settings::{EmbeddingProgress, ModelPreferences, SettingsView};
+pub(crate) use settings::{EmbeddingProgress, SettingsView};
 pub(crate) use thoughts::{Thought, ThoughtChatEvent};
 pub(crate) use topics::{ClassificationResult, Topic};

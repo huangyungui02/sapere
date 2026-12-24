@@ -4,6 +4,7 @@ use std::{
 };
 
 use schemars::JsonSchema;
+
 use serde::{Deserialize, Serialize};
 use surrealdb::types::{RecordId, RecordIdKey, SurrealValue, Uuid, Value};
 
@@ -68,8 +69,8 @@ impl Library {
                 .collect::<Result<Vec<_>, _>>()?
         };
         let input = serde_json::to_string(&points).map_err(|error| error.to_string())?;
-        let client = self.text_model().await?;
-        let draft: MergeDraft = client
+        let model = self.text_model().await?;
+        let draft: MergeDraft = model
             .generate_json(
                 "先理解每条卡片想说明什么，再提炼它们共同指向的核心判断，用自然的简体中文重新写成一条可独立阅读的知识卡片。\
                  围绕一个主张组织正文，写清它成立的关键条件、原因或后果，只留下会影响理解和应用的信息。\
@@ -292,8 +293,8 @@ fn merge_content(content: &str) -> Result<&str, String> {
 mod tests {
     use super::*;
     use crate::{
+        ai::EMBEDDING_DIMENSIONS,
         database::{PointRetention, PointSource},
-        providers::gemini::EMBEDDING_DIMENSIONS,
         tests::toc_fixture,
     };
 

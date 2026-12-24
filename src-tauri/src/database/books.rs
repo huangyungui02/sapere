@@ -9,10 +9,8 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use surrealdb::types::{RecordId, SurrealValue};
 
-use crate::epub::{
-    analysis::ImportPlan,
-    chapters::{self, Chapter},
-};
+use crate::epub::analysis::ImportPlan;
+use crate::epub::chapters::{self, Chapter};
 
 use super::{
     Library, PointRetention, database_error,

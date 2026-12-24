@@ -6,7 +6,7 @@ use serde::Serialize;
 use serde_json::Value;
 use surrealdb::types::SurrealValue;
 
-use crate::podcast::TranscriptSegment;
+use crate::transcript::TranscriptSegment;
 
 pub(super) const HOST: &str = "www.youtube.com";
 const MAX_PAGE_BYTES: usize = 8 * 1024 * 1024;

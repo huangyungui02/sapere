@@ -1,14 +1,6 @@
 use serde::{Deserialize, Serialize};
 use surrealdb::types::SurrealValue;
 
-#[derive(Clone, Serialize)]
-#[serde(tag = "stage", rename_all = "snake_case")]
-pub(crate) enum ExtractProgress {
-    Downloading { bytes: u64, total: Option<u64> },
-    Uploading,
-    Transcribing,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, SurrealValue)]
 #[surreal(crate = "surrealdb::types")]
 pub(crate) struct TranscriptSegment {

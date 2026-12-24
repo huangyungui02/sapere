@@ -2,7 +2,6 @@ use std::time::Duration;
 
 use futures::StreamExt;
 use rig_agent::{
-    AgentBuilder,
     agent::MultiTurnStreamItem,
     tool::{Tool, ToolContext, ToolExecutionError},
 };
@@ -15,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use surrealdb::{Surreal, engine::any::Any, types::SurrealValue};
 
-use crate::providers::models::{EmbeddingModel, TextModel};
+use crate::ai::{EmbeddingModel, TextModel};
 
 use super::{
     ThoughtChatEvent,
@@ -133,14 +132,11 @@ pub(super) async fn run(
     message: &str,
     mut on_event: impl FnMut(ThoughtChatEvent) + Send,
 ) -> Result<(String, Vec<Message>), String> {
-    let mut builder = AgentBuilder::new(model.completion(Duration::from_secs(120)))
+    let agent = model
+        .agent_builder(Duration::from_secs(120))
         .preamble(INSTRUCTION)
-        .options(model.generation_options())
-        .tool(SearchKnowledge { db, embeddings });
-    if let Some(params) = model.additional_params() {
-        builder = builder.additional_params(params);
-    }
-    let agent = builder.build();
+        .tool(SearchKnowledge { db, embeddings })
+        .build();
     let mut stream = agent.prompt(message).history(history).max_turns(8).stream();
     while let Some(item) = tokio::time::timeout(Duration::from_secs(120), stream.next())
         .await
@@ -187,7 +183,7 @@ pub(super) async fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{database::Library, providers::gemini::EMBEDDING_DIMENSIONS};
+    use crate::{ai::EMBEDDING_DIMENSIONS, database::Library};
 
     #[test]
     fn search_returns_ranked_active_curated_points_with_sources() {

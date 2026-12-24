@@ -1,5 +1,4 @@
-pub(crate) mod transcribe;
-mod transcript;
+mod transcription;
 pub(crate) mod xiaoyuzhou;
 
-pub(crate) use transcript::{ExtractProgress, TranscriptSegment, format_transcript};
+pub(crate) use transcription::{ExtractProgress, TranscriptionMetadata, transcribe_episode};

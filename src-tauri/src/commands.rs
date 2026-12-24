@@ -6,15 +6,15 @@ use tauri::{
 };
 
 use crate::{
+    ai::{ChatModelInfo, ModelPreferences},
     database::{
         BookListItem, BookPreview, ClassificationResult, ContentChatSource, EmbeddingProgress,
-        Library, MergedPointDeletion, ModelPreferences, PodcastEpisode, PodcastMetadata, Point,
-        PointChanges, PointChatDelta, PointMessage, PointRetention, PointSource, SettingsView,
-        SimilarPoint, Thought, ThoughtChatEvent, Topic,
+        Library, MergedPointDeletion, PodcastEpisode, PodcastMetadata, Point, PointChanges,
+        PointChatDelta, PointMessage, PointRetention, PointSource, SettingsView, SimilarPoint,
+        Thought, ThoughtChatEvent, Topic,
     },
     epub::{analysis, chapters},
     podcast::ExtractProgress,
-    providers::gemini::ChatModelInfo,
 };
 
 #[tauri::command]
@@ -27,7 +27,7 @@ pub(crate) async fn import_epub(
     library
         .import(bytes, filename, |directory| async move {
             let model = model.ok_or_else(|| "offline".to_owned())?;
-            analysis::plan_import(model, directory).await
+            analysis::plan_import(&model, directory).await
         })
         .await
 }

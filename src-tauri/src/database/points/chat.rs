@@ -4,7 +4,7 @@ use rig_core::message::Message;
 use serde::Serialize;
 use surrealdb::types::RecordId;
 
-use crate::{database::Library, podcast::format_transcript};
+use crate::{database::Library, transcript::format_transcript};
 
 use super::store::{Point, PointMessage, PointSource, now_millis, validate_point_id};
 
@@ -221,7 +221,7 @@ mod tests {
 
     #[test]
     fn resolves_only_supported_chat_models() {
-        use crate::providers::models::is_text_model;
+        use crate::ai::is_text_model;
         for model in [
             "gemini-helium",
             "gemini-4-neon",

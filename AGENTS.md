@@ -10,7 +10,7 @@ Sapere 是本地优先的个人知识库。当前支持 EPUB 章节切分、Mark
 | 前端 | Svelte 5、SvelteKit、TypeScript、Tailwind CSS、shadcn-svelte，使用 pnpm |
 | EPUB 解析 | 从 EPUB 的导航目录和阅读顺序定位原始章节，Xberg 将章节内容转换为 Markdown |
 | Markdown | Marked 将 Markdown 转成 HTML，DOMPurify 清理 HTML，shadcn-svelte Typeset 负责正文排版 |
-| AI 模型 | Rust 后端使用 Rig 调用 Google Gemini 和阿里云百炼的文本生成、对话及向量接口。设置中独立配置文本、对话、向量、音频转录模型和服务商凭据。播客转录使用各服务商专用长音频转录 API，向量切换需要重建知识库向量 |
+| AI 模型 | Rust 后端由 `src-tauri/src/ai/` 提供统一 AI 服务，供应商适配位于 `ai/providers/`。文本生成、对话及向量接口使用 Rig。设置中独立配置文本、对话、向量、音频转录模型和服务商凭据。播客转录使用各服务商专用长音频转录 API，向量切换需要重建知识库向量 |
 | 本地书库 | SurrealDB 存书籍与章节，开发版通过 WebSocket 连接本机服务，正式版使用嵌入式 SurrealKV。图片存于书库目录 |
 
 ## 当前开发阶段

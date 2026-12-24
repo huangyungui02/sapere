@@ -4,8 +4,8 @@ use serde::Serialize;
 use surrealdb::types::{Datetime, RecordId, SurrealValue};
 
 use crate::{
-    podcast::{ExtractProgress, TranscriptSegment, transcribe, xiaoyuzhou},
-    providers::{bailian, gemini::TranscriptionClient, models::is_gemini},
+    podcast::{ExtractProgress, TranscriptionMetadata, transcribe_episode, xiaoyuzhou},
+    transcript::TranscriptSegment,
 };
 
 use super::{
@@ -244,53 +244,24 @@ impl Library {
         {
             return Ok(podcast);
         }
-        let settings = self.app_settings().await?;
-        let model = settings.preferences().transcription_model;
-        let api_key = settings.key(&model)?;
-        let metadata = serde_json::json!({
-            "title": podcast.metadata.title,
-            "author": podcast.metadata.author.as_ref().or(podcast.show.author.as_ref()),
-            "show": podcast.show.title,
-            "description": podcast.metadata.description,
-        });
-        let vocabulary = async {
-            match self.text_model().await {
-                Ok(client) => transcribe::extract_vocabulary(&client, &metadata).await,
-                Err(_) => Vec::new(),
-            }
-        };
-        let segments = if is_gemini(&model) {
-            let transcription = TranscriptionClient::new(api_key)?;
-            let client = xiaoyuzhou::podcast_client()?;
-            let download_report = Arc::clone(&report);
-            let download = xiaoyuzhou::download_audio_to_temp(
-                &client,
-                &podcast.metadata.audio_url,
-                &podcast.metadata.audio_extension,
-                move |bytes, total| download_report(ExtractProgress::Downloading { bytes, total }),
-            );
-            let (temp_audio, vocabulary) = futures::future::join(download, vocabulary).await;
-            transcribe::transcribe_audio_file(
-                temp_audio?,
-                &podcast.metadata.audio_extension,
-                &transcription,
-                &vocabulary,
-                report,
-            )
-            .await?
-        } else {
-            let vocabulary = vocabulary.await;
-            report(ExtractProgress::Transcribing);
-            let result = bailian::transcribe(
-                &api_key,
-                &settings.endpoint(),
-                &model,
-                &podcast.metadata.audio_url,
-                &vocabulary,
-            )
-            .await?;
-            transcribe::segment_transcript(result)?
-        };
+        let ai = self.ai_config().await?;
+        let segments = transcribe_episode(
+            &ai,
+            &podcast.metadata.audio_url,
+            &podcast.metadata.audio_extension,
+            TranscriptionMetadata {
+                title: &podcast.metadata.title,
+                author: podcast
+                    .metadata
+                    .author
+                    .as_deref()
+                    .or(podcast.show.author.as_deref()),
+                show: &podcast.show.title,
+                description: podcast.metadata.description.as_deref(),
+            },
+            report.as_ref(),
+        )
+        .await?;
 
         self.save_podcast_transcript(episode_id, &segments).await?;
         self.open_episode(episode_id).await

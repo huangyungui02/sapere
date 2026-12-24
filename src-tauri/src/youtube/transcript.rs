@@ -9,7 +9,7 @@ use tokio::{
     time::{sleep, timeout},
 };
 
-use crate::podcast::TranscriptSegment;
+use crate::transcript::TranscriptSegment;
 
 use super::video::{HOST, is_video_id, watch_url};
 

@@ -1,8 +1,9 @@
+mod ai;
 mod commands;
 mod database;
 mod epub;
 mod podcast;
-mod providers;
+mod transcript;
 mod youtube;
 
 use database::Library;

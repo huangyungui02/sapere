@@ -5,6 +5,10 @@ use serde::Deserialize;
 use serde_json::json;
 
 use super::client::http_error;
+use crate::ai::{
+    AudioFile, TranscriptionProgress,
+    transcription::{ReportProgress, TimedText, Timing},
+};
 
 const BASE_URL: &str = "https://generativelanguage.googleapis.com";
 
@@ -14,16 +18,16 @@ struct UploadedFileResponse {
 }
 
 #[derive(Deserialize)]
-pub(crate) struct UploadedFile {
-    pub(crate) name: String,
-    pub(crate) uri: String,
+struct UploadedFile {
+    name: String,
+    uri: String,
     #[serde(default)]
-    pub(crate) state: String,
+    state: String,
     #[serde(rename = "mimeType", default)]
-    pub(crate) mime_type: String,
+    mime_type: String,
 }
 
-const TRANSCRIBE_MODEL: &str = "gemini-transcribe-1";
+pub(in crate::ai) const TRANSCRIPTION_MODEL: &str = "gemini-transcribe-1";
 
 #[derive(Deserialize)]
 struct Interaction {
@@ -50,15 +54,15 @@ enum InteractionContent {
 }
 
 #[derive(Deserialize)]
-pub(crate) struct TranscribedText {
-    pub(crate) text: String,
+struct TranscribedText {
+    text: String,
     #[serde(default)]
-    pub(crate) annotations: Vec<WordInfo>,
+    annotations: Vec<WordInfo>,
 }
 
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
-pub(crate) enum WordInfo {
+enum WordInfo {
     WordInfo {
         start_index: Option<usize>,
         end_index: Option<usize>,
@@ -69,13 +73,79 @@ pub(crate) enum WordInfo {
     Other,
 }
 
-pub(crate) struct TranscriptionClient {
+pub(in crate::ai) async fn transcribe(
+    key: String,
+    model: &str,
+    audio: AudioFile,
+    vocabulary: &[String],
+    report: ReportProgress<'_>,
+) -> Result<Vec<TimedText>, String> {
+    let client = TranscriptionClient::new(key)?;
+    let AudioFile {
+        file,
+        mime_type: mime,
+        filename,
+    } = audio;
+    let size = file
+        .metadata()
+        .map_err(|error| format!("无法读取音频大小：{error}"))?
+        .len();
+    report(TranscriptionProgress::Uploading);
+    let uploaded = client.upload_file(file, size, mime, &filename).await?;
+    let name = uploaded.name.clone();
+    let result = async {
+        let active = client.wait_file_active(uploaded).await?;
+        report(TranscriptionProgress::Transcribing);
+        let texts = client
+            .transcribe_file(model, &active, mime, vocabulary)
+            .await?;
+        Ok(texts
+            .into_iter()
+            .map(TranscribedText::into_timed_text)
+            .collect())
+    }
+    .await;
+    client.delete_file(&name).await;
+    result
+}
+
+impl TranscribedText {
+    fn into_timed_text(self) -> TimedText {
+        let timings = self
+            .annotations
+            .into_iter()
+            .filter_map(|annotation| {
+                let WordInfo::WordInfo {
+                    start_index: Some(start_index),
+                    end_index: Some(end_index),
+                    start_offset: Some(start),
+                    end_offset: Some(end),
+                } = annotation
+                else {
+                    return None;
+                };
+                Some(Timing {
+                    start_index,
+                    end_index,
+                    start: start.strip_suffix('s')?.parse().ok()?,
+                    end: end.strip_suffix('s')?.parse().ok()?,
+                })
+            })
+            .collect();
+        TimedText {
+            text: self.text,
+            timings,
+        }
+    }
+}
+
+struct TranscriptionClient {
     http: Client,
     api_key: String,
 }
 
 impl TranscriptionClient {
-    pub(crate) fn new(api_key: String) -> Result<Self, String> {
+    fn new(api_key: String) -> Result<Self, String> {
         let http = Client::builder()
             .connect_timeout(Duration::from_secs(20))
             .timeout(Duration::from_secs(600))
@@ -84,7 +154,7 @@ impl TranscriptionClient {
         Ok(Self { http, api_key })
     }
 
-    pub(crate) async fn upload_file(
+    async fn upload_file(
         &self,
         file: File,
         size_bytes: u64,
@@ -129,7 +199,7 @@ impl TranscriptionClient {
             .body(reqwest::Body::from(tokio_file))
             .send()
             .await
-            .map_err(|_| "上传播客音频到 Gemini 时连接中断。".to_owned())?;
+            .map_err(|_| "上传音频到 Gemini 时连接中断。".to_owned())?;
         let status = upload.status();
         let body = upload
             .text()
@@ -146,16 +216,13 @@ impl TranscriptionClient {
         }
     }
 
-    pub(crate) async fn wait_file_active(
-        &self,
-        mut file: UploadedFile,
-    ) -> Result<UploadedFile, String> {
+    async fn wait_file_active(&self, mut file: UploadedFile) -> Result<UploadedFile, String> {
         for _ in 0..150 {
             if file.state == "ACTIVE" || file.state.is_empty() {
                 return Ok(file);
             }
             if file.state == "FAILED" {
-                return Err("Gemini 处理播客音频失败。".into());
+                return Err("Gemini 处理音频失败。".into());
             }
             tokio::time::sleep(Duration::from_secs(2)).await;
             let resp = self
@@ -178,7 +245,7 @@ impl TranscriptionClient {
         Err("Gemini 处理音频超时。".into())
     }
 
-    pub(crate) async fn delete_file(&self, name: &str) {
+    async fn delete_file(&self, name: &str) {
         let _ = self
             .http
             .delete(format!("{BASE_URL}/v1beta/{name}"))
@@ -188,8 +255,9 @@ impl TranscriptionClient {
             .await;
     }
 
-    pub(crate) async fn transcribe_file(
+    async fn transcribe_file(
         &self,
+        model: &str,
         file: &UploadedFile,
         mime_type: &str,
         vocabulary: &[String],
@@ -209,7 +277,7 @@ impl TranscriptionClient {
             config["custom_vocabulary"] = json!(vocabulary);
         }
         let payload = json!({
-            "model": TRANSCRIBE_MODEL,
+            "model": model,
             "input": [{
                 "type": "audio",
                 "uri": file.uri,
@@ -228,7 +296,7 @@ impl TranscriptionClient {
             .body(payload.to_string())
             .send()
             .await
-            .map_err(|_| "无法提交 Gemini 播客转录任务。请检查网络后重试。".to_owned())?;
+            .map_err(|_| "无法提交 Gemini 音频转录任务。请检查网络后重试。".to_owned())?;
         let mut interaction = read_interaction(response).await?;
         let id = interaction
             .id
@@ -260,7 +328,7 @@ impl TranscriptionClient {
                     return Ok(texts);
                 }
                 "in_progress" | "queued" | "pending" => {}
-                status => return Err(format!("Gemini 播客转录未完成（{status}）。")),
+                status => return Err(format!("Gemini 音频转录未完成（{status}）。")),
             }
             tokio::time::sleep(Duration::from_secs(3)).await;
             let response = self
@@ -278,12 +346,12 @@ impl TranscriptionClient {
                 Ok(response)
                     if !matches!(response.status().as_u16(), 429 | 500 | 502 | 503 | 504) =>
                 {
-                    return Err(http_error(response.status(), "查询播客转录任务"));
+                    return Err(http_error(response.status(), "查询音频转录任务"));
                 }
                 _ => {
                     consecutive_failures += 1;
                     if consecutive_failures >= 5 {
-                        return Err("无法查询 Gemini 播客转录任务。请检查网络后重试。".into());
+                        return Err("无法查询 Gemini 音频转录任务。请检查网络后重试。".into());
                     }
                 }
             }
@@ -293,11 +361,52 @@ impl TranscriptionClient {
 
 async fn read_interaction(response: reqwest::Response) -> Result<Interaction, String> {
     if !response.status().is_success() {
-        return Err(http_error(response.status(), "播客转录"));
+        return Err(http_error(response.status(), "音频转录"));
     }
     let body = response
         .text()
         .await
-        .map_err(|_| "读取 Gemini 播客转录响应失败。".to_owned())?;
-    serde_json::from_str(&body).map_err(|_| "Gemini 返回了无效的播客转录结果。".to_owned())
+        .map_err(|_| "读取 Gemini 音频转录响应失败。".to_owned())?;
+    serde_json::from_str(&body).map_err(|_| "Gemini 返回了无效的音频转录结果。".to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{ai::transcription::segment_transcript, transcript::TranscriptSegment};
+
+    #[test]
+    fn groups_utf8_word_offsets_and_preserves_text() {
+        let content: TranscribedText = serde_json::from_value(serde_json::json!({
+            "text": "大家好。 Hello world！ 接下来。 最后。",
+            "annotations": [
+                {"type":"word_info","start_index":0,"end_index":12,"start_offset":"0.240s","end_offset":"25.0s"},
+                {"type":"word_info","start_index":13,"end_index":18,"start_offset":"26.0s","end_offset":"27.0s"},
+                {"type":"word_info","start_index":19,"end_index":27,"start_offset":"27.0s","end_offset":"37.0s"},
+                {"type":"word_info","start_index":28,"end_index":40,"start_offset":"40.0s","end_offset":"52.0s"},
+                {"type":"word_info","start_index":41,"end_index":50,"start_offset":"55.0s","end_offset":"57.0s"}
+            ]
+        })).unwrap();
+        assert_eq!(
+            segment_transcript(vec![content.into_timed_text()]).unwrap(),
+            vec![
+                TranscriptSegment {
+                    start_secs: 0,
+                    text: "大家好。".into()
+                },
+                TranscriptSegment {
+                    start_secs: 26,
+                    text: "Hello world！".into()
+                },
+                TranscriptSegment {
+                    start_secs: 40,
+                    text: "接下来。".into()
+                },
+                TranscriptSegment {
+                    start_secs: 55,
+                    text: "最后。".into()
+                },
+            ]
+        );
+    }
 }

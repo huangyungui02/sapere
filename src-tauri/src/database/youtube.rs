@@ -1,7 +1,7 @@
 use surrealdb::types::{RecordId, SurrealValue};
 
 use crate::{
-    podcast::TranscriptSegment,
+    transcript::TranscriptSegment,
     youtube::{self, YoutubeVideo},
 };
 

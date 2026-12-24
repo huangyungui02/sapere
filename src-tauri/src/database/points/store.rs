@@ -8,13 +8,13 @@ use serde::{Deserialize, Serialize};
 use surrealdb::types::{RecordId, SurrealValue, Table, Value};
 
 use crate::{
+    ai::EmbeddingModel,
     database::{
         Library, database_error,
         topics::{TOPIC_GUARD, TOPIC_WRITE, TopicPoint},
         write_transaction,
     },
-    podcast::TranscriptSegment,
-    providers::models::EmbeddingModel,
+    transcript::TranscriptSegment,
 };
 
 use super::merges::MergedSourcePoint;
@@ -614,9 +614,7 @@ fn validate_status(status: &str) -> Result<&str, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        epub::analysis::ImportPlan, providers::gemini::EMBEDDING_DIMENSIONS, tests::toc_fixture,
-    };
+    use crate::{ai::EMBEDDING_DIMENSIONS, epub::analysis::ImportPlan, tests::toc_fixture};
 
     async fn offline(_: serde_json::Value) -> Result<ImportPlan, String> {
         Err("offline".into())

@@ -1,30 +1,36 @@
 use reqwest::StatusCode;
 use rig_core::{
-    Model,
+    DynModel, Model,
     catalog::{ModelFacts, ModelSpec, ReasoningSupport},
     error::ProviderError,
+    operation::Embedding,
     providers::{
         gemini::{Gemini, PROVIDER_NAME, completion::GenerateContent},
         registry::ProviderId,
     },
 };
 
-use super::models::{ThinkingLevel, thinking_levels_for_model};
+use super::{
+    super::super::{EMBEDDING_DIMENSIONS, ThinkingLevel},
+    models::thinking_levels_for_model,
+};
 
 pub(crate) const DEFAULT_MODEL: &str = "gemini-helium";
 pub(crate) const DEFAULT_THINKING_LEVEL: ThinkingLevel = ThinkingLevel::Minimal;
-pub(crate) const EMBEDDING_DIMENSIONS: usize = 768;
 
 #[derive(Clone)]
 pub(crate) struct GeminiClient {
     pub(super) rig: Gemini,
 }
 
-pub(crate) fn env_api_key() -> Option<String> {
-    std::env::var("GEMINI_API_KEY")
-        .ok()
-        .map(|value| value.trim().to_owned())
-        .filter(|value| !value.is_empty())
+pub(in crate::ai) fn embedding(key: &str, id: &str) -> DynModel<Embedding> {
+    Gemini::new(key.to_owned())
+        .embedding(id, Some(EMBEDDING_DIMENSIONS))
+        .erase()
+}
+
+pub(in crate::ai) fn embedding_input(text: &str) -> String {
+    format!("task: sentence similarity | query: {text}")
 }
 
 impl GeminiClient {
@@ -32,6 +38,10 @@ impl GeminiClient {
         Self {
             rig: Gemini::new(api_key),
         }
+    }
+
+    pub(in crate::ai) async fn verify(&self) -> Result<(), ProviderError> {
+        self.rig.verify().await
     }
 
     pub(crate) fn completion(&self, model: &str) -> Model<GenerateContent> {

@@ -5,11 +5,8 @@ use super::{
     store::{TOPIC_GUARD, TOPIC_WRITE},
     vectors::DIMENSIONS,
 };
-use crate::database::{
-    Library, database_error,
-    settings::{AppSettings, EmbeddingProgress, ModelPreferences},
-    write_transaction,
-};
+use crate::ai::{AiConfig, ModelPreferences};
+use crate::database::{Library, database_error, settings::EmbeddingProgress, write_transaction};
 
 #[derive(SurrealValue)]
 #[surreal(crate = "surrealdb::types")]
@@ -31,7 +28,7 @@ struct PointVector {
 impl Library {
     pub(in crate::database) async fn rebuild_embeddings(
         &self,
-        saved: &AppSettings,
+        saved: &AiConfig,
         models: &ModelPreferences,
         confirmed: bool,
         progress: impl Fn(EmbeddingProgress),
@@ -149,7 +146,6 @@ impl Library {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::database::settings::ModelPreferences;
 
     #[test]
     fn rebuilding_vectors_commits_model_and_topic_sums_together() {

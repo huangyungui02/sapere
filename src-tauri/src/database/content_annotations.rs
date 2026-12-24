@@ -1,10 +1,10 @@
-use std::{collections::HashSet, time::Duration};
+use std::{borrow::Cow, collections::HashSet, time::Duration};
 
 use schemars::JsonSchema;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use surrealdb::types::RecordId;
 
-use crate::podcast::format_transcript;
+use crate::{ai::TextModel, transcript::format_transcript};
 
 use super::{ContentChatSource, Library, content_chat::ContentContext, database_error};
 
@@ -24,25 +24,45 @@ struct ExtractedPoints {
     points: Vec<String>,
 }
 
-fn source_input(context: &ContentContext, task: &str) -> Result<String, String> {
+#[derive(Serialize)]
+struct SourceText<'a> {
+    title: &'a str,
+    source: Option<&'a str>,
+    creator: Option<&'a str>,
+    content: Cow<'a, str>,
+}
+
+fn source_text(context: &ContentContext) -> Result<SourceText<'_>, String> {
     let body = context
         .markdown
-        .clone()
+        .as_deref()
+        .map(Cow::Borrowed)
         .or_else(|| {
             context
                 .transcript
                 .as_ref()
                 .filter(|segments| !segments.is_empty())
-                .map(|segments| format_transcript(segments))
+                .map(|segments| Cow::Owned(format_transcript(segments)))
         })
         .ok_or("请先提取文字稿。")?;
-    let input = serde_json::json!({
-        "title": context.title,
-        "source": context.parent_title,
-        "creator": context.creator,
-        "content": body,
-    });
-    Ok(format!("# Task\n{task}\n\n# Context\n{input}"))
+    Ok(SourceText {
+        title: &context.title,
+        source: context.parent_title.as_deref(),
+        creator: context.creator.as_deref(),
+        content: body,
+    })
+}
+
+async fn annotate<T: DeserializeOwned + JsonSchema>(
+    model: &TextModel,
+    source: &SourceText<'_>,
+    task: &str,
+) -> Result<T, String> {
+    let source = serde_json::to_string(source).map_err(|error| error.to_string())?;
+    let input = format!("# Task\n{task}\n\n# Context\n{source}");
+    model
+        .generate_json(ANNOTATION_INSTRUCTION, &input, Duration::from_secs(120))
+        .await
 }
 
 impl Library {
@@ -57,12 +77,10 @@ impl Library {
         if let Some(summary) = context.summary.as_ref() {
             return Ok(summary.clone());
         }
-        let input = source_input(&context, SUMMARY_PROMPT)?;
-        let client = self.text_model().await?;
-        let result: Summary = client
-            .generate_json(ANNOTATION_INSTRUCTION, &input, Duration::from_secs(120))
-            .await?;
-        self.save_source_summary(record, &result.summary).await
+        let input = source_text(&context)?;
+        let model = self.text_model().await?;
+        let summary: Summary = annotate(&model, &input, SUMMARY_PROMPT).await?;
+        self.save_source_summary(record, &summary.summary).await
     }
 
     pub(super) async fn save_source_summary(
@@ -95,11 +113,9 @@ impl Library {
         let lock = self.chat_lock(record.clone()).await;
         let _guard = lock.lock().await;
         let context = self.load_content_context(source, record.clone()).await?;
-        let input = source_input(&context, POINTS_PROMPT)?;
-        let client = self.text_model().await?;
-        let result: ExtractedPoints = client
-            .generate_json(ANNOTATION_INSTRUCTION, &input, Duration::from_secs(120))
-            .await?;
+        let input = source_text(&context)?;
+        let model = self.text_model().await?;
+        let result: ExtractedPoints = annotate(&model, &input, POINTS_PROMPT).await?;
         let mut seen = HashSet::new();
         let points: Vec<String> = result
             .points

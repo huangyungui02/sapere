@@ -5,7 +5,8 @@ use serde::Deserialize;
 use surrealdb::types::{RecordId, SurrealValue};
 
 use crate::{
-    podcast::{TranscriptSegment, format_transcript, xiaoyuzhou},
+    podcast::xiaoyuzhou,
+    transcript::{TranscriptSegment, format_transcript},
     youtube,
 };
 

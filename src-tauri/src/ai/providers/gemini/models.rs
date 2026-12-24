@@ -1,52 +1,7 @@
 use std::time::Duration;
 
-use rig_core::completion::Effort;
-use serde::{Deserialize, Serialize};
-
+use super::super::super::{ChatModelInfo, ThinkingLevel};
 use super::client::{DEFAULT_MODEL, DEFAULT_THINKING_LEVEL, GeminiClient, rig_error};
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub(crate) enum ThinkingLevel {
-    Minimal,
-    Low,
-    Medium,
-    High,
-    Xhigh,
-}
-
-impl ThinkingLevel {
-    pub(crate) fn parse(value: &str) -> Option<Self> {
-        match value.trim().to_ascii_lowercase().as_str() {
-            "minimal" => Some(Self::Minimal),
-            "low" => Some(Self::Low),
-            "medium" => Some(Self::Medium),
-            "high" => Some(Self::High),
-            "xhigh" => Some(Self::Xhigh),
-            _ => None,
-        }
-    }
-}
-
-impl From<ThinkingLevel> for Effort {
-    fn from(level: ThinkingLevel) -> Self {
-        match level {
-            ThinkingLevel::Minimal => Self::Minimal,
-            ThinkingLevel::Low => Self::Low,
-            ThinkingLevel::Medium => Self::Medium,
-            ThinkingLevel::High => Self::High,
-            ThinkingLevel::Xhigh => Self::XHigh,
-        }
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub(crate) struct ChatModelInfo {
-    pub(crate) id: String,
-    pub(crate) display_name: String,
-    pub(crate) thinking_levels: Vec<ThinkingLevel>,
-    pub(crate) default_thinking: Option<ThinkingLevel>,
-}
 
 impl GeminiClient {
     pub(crate) async fn list_models(&self) -> Result<Vec<ChatModelInfo>, String> {

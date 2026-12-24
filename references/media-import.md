@@ -5,7 +5,7 @@
 ## 小宇宙播客
 
 - 导入时保存节目和单集信息，按单集 ID 去重，重复添加会直接打开已有单集。
-- 提取文字稿时从节目及单集信息提取专有名词和领域术语，为完整音频的转录提供词表。按照设置中的音频转录模型，使用 Gemini 文件上传或百炼的公开音频 URL 异步转录。根据词级时间戳、标点和停顿划分文字稿段落。
+- 播客流程使用设置中的文本模型从节目元数据提取术语，并按转录模型要求准备本地音频文件或公开音频 URL。AI 转录服务接收准备好的音频输入和词表，返回统一的文字稿片段。
 - 文字稿以带时间戳的片段保存，支持点击时间戳定位音频。已有文字稿时直接复用。
 
 ## YouTube 视频
@@ -27,7 +27,7 @@
 
 ## 代码位置
 
-- [播客导入、转录与删除](../src-tauri/src/database/podcasts.rs)
+- [播客导入、文字稿保存和删除](../src-tauri/src/database/podcasts.rs)、[播客转录流程](../src-tauri/src/podcast/transcription.rs)、[AI 转录服务](../src-tauri/src/ai/transcription/service.rs)
 - [视频导入与删除](../src-tauri/src/database/youtube.rs)
 - [摘要与知识卡片生成](../src-tauri/src/database/content_annotations.rs)、[资料对话](../src-tauri/src/database/content_chat.rs)
 - [资料库界面](../src/routes/%28workspace%29/+page.svelte)、[阅读器面板](../src/routes/%28reader%29/reader-panel.svelte)
