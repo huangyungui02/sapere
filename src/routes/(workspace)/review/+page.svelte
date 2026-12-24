@@ -23,7 +23,7 @@
 </script>
 {#if !workspace.busy || workspace.points.length}
   {#key page.url.search}
-    <PointReview points={workspace.points} {initialPoint} models={workspace.geminiModels} busy={workspace.busy}
+    <PointReview points={workspace.points} {initialPoint} models={workspace.chatModels} busy={workspace.busy}
       scope={(point) => scopedIds.has(point.point_id)}
       onBack={back}
       onPointUpdated={(point) => workspace.handlePointUpdated(point)}

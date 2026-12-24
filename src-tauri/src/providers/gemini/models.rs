@@ -41,7 +41,7 @@ impl From<ThinkingLevel> for Effort {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub(crate) struct GeminiModelInfo {
+pub(crate) struct ChatModelInfo {
     pub(crate) id: String,
     pub(crate) display_name: String,
     pub(crate) thinking_levels: Vec<ThinkingLevel>,
@@ -49,7 +49,7 @@ pub(crate) struct GeminiModelInfo {
 }
 
 impl GeminiClient {
-    pub(crate) async fn list_models(&self) -> Result<Vec<GeminiModelInfo>, String> {
+    pub(crate) async fn list_models(&self) -> Result<Vec<ChatModelInfo>, String> {
         let models = tokio::time::timeout(Duration::from_secs(15), self.rig.list_models())
             .await
             .map_err(|_| "获取 Gemini 模型列表超时。".to_owned())?
@@ -69,7 +69,7 @@ impl GeminiClient {
                     return None;
                 }
                 let (thinking_levels, default_thinking) = thinking_levels_for_model(&model.id);
-                Some(GeminiModelInfo {
+                Some(ChatModelInfo {
                     id: model.id,
                     display_name,
                     thinking_levels,
@@ -172,7 +172,7 @@ fn has_excluded_marker(value: &str) -> bool {
     EXCLUDED.iter().any(|needle| value.contains(needle))
 }
 
-fn curate_models(mut models: Vec<GeminiModelInfo>) -> Vec<GeminiModelInfo> {
+fn curate_models(mut models: Vec<ChatModelInfo>) -> Vec<ChatModelInfo> {
     models.sort_by_cached_key(|model| model_sort_key(&model.id));
     models.dedup_by(|a, b| a.id == b.id);
     models
@@ -226,12 +226,12 @@ mod tests {
             ("gemini-3-omni-flash", "Gemini Omni 1.2 Flash"),
         ];
 
-        let filtered: Vec<GeminiModelInfo> = samples
+        let filtered: Vec<ChatModelInfo> = samples
             .into_iter()
             .filter(|(id, name)| is_chat_model(id, name))
             .map(|(id, name)| {
                 let (thinking_levels, default_thinking) = thinking_levels_for_model(id);
-                GeminiModelInfo {
+                ChatModelInfo {
                     id: id.to_owned(),
                     display_name: name.to_owned(),
                     thinking_levels,

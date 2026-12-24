@@ -26,6 +26,9 @@ pub struct Library {
     pub(super) podcast_import: Mutex<()>,
     pub(super) youtube_import: Mutex<()>,
     pub(super) classification: Mutex<()>,
+    pub(super) settings_write: Mutex<()>,
+    pub(super) vector_access: tokio::sync::RwLock<()>,
+    pub(super) cancel_embedding: std::sync::atomic::AtomicBool,
 }
 
 impl Library {
@@ -65,6 +68,9 @@ impl Library {
             podcast_import: Mutex::new(()),
             youtube_import: Mutex::new(()),
             classification: Mutex::new(()),
+            settings_write: Mutex::new(()),
+            vector_access: tokio::sync::RwLock::new(()),
+            cancel_embedding: std::sync::atomic::AtomicBool::new(false),
         })
     }
 

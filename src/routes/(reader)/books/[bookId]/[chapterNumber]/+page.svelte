@@ -11,5 +11,5 @@
 </script>
 
 {#key data.book.book_id}
-  <BookReader book={data.book} selected={data.chapter} models={workspace.geminiModels} {annotations} />
+  <BookReader book={data.book} selected={data.chapter} models={workspace.chatModels} {annotations} />
 {/key}

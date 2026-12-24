@@ -7,7 +7,7 @@ use rig_agent::{
     tool::{Tool, ToolContext, ToolExecutionError},
 };
 use rig_core::{
-    completion::{Effort, GenerationOptions, ToolAnnotations},
+    completion::ToolAnnotations,
     message::Message,
     streaming::{Item, StreamEvent},
 };
@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use surrealdb::{Surreal, engine::any::Any, types::SurrealValue};
 
-use crate::providers::gemini::{GeminiClient, ThinkingLevel};
+use crate::providers::models::{EmbeddingModel, TextModel};
 
 use super::{
     ThoughtChatEvent,
@@ -53,7 +53,7 @@ pub(crate) struct KnowledgeMatch {
 
 struct SearchKnowledge {
     db: Surreal<Any>,
-    embeddings: GeminiClient,
+    embeddings: Option<EmbeddingModel>,
 }
 
 impl Tool for SearchKnowledge {
@@ -93,6 +93,8 @@ impl Tool for SearchKnowledge {
         }
         let embedding = self
             .embeddings
+            .as_ref()
+            .ok_or_else(|| ToolExecutionError::provider("请先配置向量模型。"))?
             .embed_points(&[query.to_owned()])
             .await
             .map_err(ToolExecutionError::provider)?
@@ -125,27 +127,24 @@ async fn search_knowledge(
 
 pub(super) async fn run(
     db: Surreal<Any>,
-    api_key: String,
-    model: &str,
-    thinking: Option<ThinkingLevel>,
+    model: TextModel,
+    embeddings: Option<EmbeddingModel>,
     history: Vec<Message>,
     message: &str,
     mut on_event: impl FnMut(ThoughtChatEvent) + Send,
 ) -> Result<(String, Vec<Message>), String> {
-    let mut options = GenerationOptions::default();
-    if let Some(level) = thinking {
-        options = options.reasoning(Effort::from(level));
-    }
-    let embeddings = GeminiClient::new(api_key);
-    let agent = AgentBuilder::new(embeddings.completion(model))
+    let mut builder = AgentBuilder::new(model.completion(Duration::from_secs(120)))
         .preamble(INSTRUCTION)
-        .options(options)
-        .tool(SearchKnowledge { db, embeddings })
-        .build();
+        .options(model.generation_options())
+        .tool(SearchKnowledge { db, embeddings });
+    if let Some(params) = model.additional_params() {
+        builder = builder.additional_params(params);
+    }
+    let agent = builder.build();
     let mut stream = agent.prompt(message).history(history).max_turns(8).stream();
     while let Some(item) = tokio::time::timeout(Duration::from_secs(120), stream.next())
         .await
-        .map_err(|_| "Gemini 思考响应超时。".to_owned())?
+        .map_err(|_| "思考响应超时。".to_owned())?
     {
         match item.map_err(|error| format!("思考对话失败：{error}"))? {
             MultiTurnStreamItem::StreamAssistantItem(Item::Event(StreamEvent::Text {
@@ -175,14 +174,14 @@ pub(super) async fn run(
             MultiTurnStreamItem::FinalResponse(response) => {
                 let reply = response.output().trim().to_owned();
                 if reply.is_empty() {
-                    return Err("Gemini 未返回对话内容。".into());
+                    return Err("模型未返回对话内容。".into());
                 }
                 return Ok((reply, response.messages));
             }
             _ => {}
         }
     }
-    Err("Gemini 未返回完整的思考响应。".into())
+    Err("模型未返回完整的思考响应。".into())
 }
 
 #[cfg(test)]

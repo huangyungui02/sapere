@@ -4,7 +4,7 @@
   import { MediaQuery } from "svelte/reactivity";
   import ReaderPanel from "./reader-panel.svelte";
   import ReaderSummary from "./reader-summary.svelte";
-  import type { ContentChatSource, GeminiModelInfo } from "#lib/types.js";
+  import type { ContentChatSource, ChatModelInfo } from "#lib/types.js";
   import type { ReaderAnnotations } from "./reader-annotations.js";
 
   let {
@@ -21,7 +21,7 @@
     title: string;
     hideHeading?: boolean;
     source?: ContentChatSource;
-    models: GeminiModelInfo[];
+    models: ChatModelInfo[];
     media?: ComponentProps<typeof ReaderPanel>["media"];
     annotations: ReaderAnnotations;
     scrollArea?: HTMLElement;

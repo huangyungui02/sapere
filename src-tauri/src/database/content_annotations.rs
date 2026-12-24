@@ -4,10 +4,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use surrealdb::types::RecordId;
 
-use crate::{
-    podcast::format_transcript,
-    providers::gemini::{DEFAULT_MODEL, DEFAULT_THINKING_LEVEL, GeminiClient},
-};
+use crate::podcast::format_transcript;
 
 use super::{ContentChatSource, Library, content_chat::ContentContext, database_error};
 
@@ -61,15 +58,9 @@ impl Library {
             return Ok(summary.clone());
         }
         let input = source_input(&context, SUMMARY_PROMPT)?;
-        let client = GeminiClient::new(self.resolve_gemini_api_key().await?);
+        let client = self.text_model().await?;
         let result: Summary = client
-            .generate_json(
-                DEFAULT_MODEL,
-                ANNOTATION_INSTRUCTION,
-                &input,
-                DEFAULT_THINKING_LEVEL,
-                Duration::from_secs(120),
-            )
+            .generate_json(ANNOTATION_INSTRUCTION, &input, Duration::from_secs(120))
             .await?;
         self.save_source_summary(record, &result.summary).await
     }
@@ -99,21 +90,15 @@ impl Library {
     }
 
     pub(crate) async fn extract_points(&self, source: &ContentChatSource) -> Result<(), String> {
+        let _vectors = self.vector_guard()?;
         let record = self.content_chat_record(source).await?;
         let lock = self.chat_lock(record.clone()).await;
         let _guard = lock.lock().await;
         let context = self.load_content_context(source, record.clone()).await?;
         let input = source_input(&context, POINTS_PROMPT)?;
-        let api_key = self.resolve_gemini_api_key().await?;
-        let client = GeminiClient::new(api_key.clone());
+        let client = self.text_model().await?;
         let result: ExtractedPoints = client
-            .generate_json(
-                DEFAULT_MODEL,
-                ANNOTATION_INSTRUCTION,
-                &input,
-                DEFAULT_THINKING_LEVEL,
-                Duration::from_secs(120),
-            )
+            .generate_json(ANNOTATION_INSTRUCTION, &input, Duration::from_secs(120))
             .await?;
         let mut seen = HashSet::new();
         let points: Vec<String> = result
@@ -122,7 +107,7 @@ impl Library {
             .map(|point| point.trim().to_owned())
             .filter(|point| !point.is_empty() && seen.insert(point.clone()))
             .collect();
-        self.append_source_points(record, &points, Some(api_key))
+        self.append_source_points(record, &points, self.embedding_model().await.ok())
             .await
     }
 
@@ -136,10 +121,11 @@ impl Library {
             return Err("请输入知识卡片内容。".into());
         }
         let record = self.content_chat_record(source).await?;
+        let _vectors = self.vector_guard()?;
         self.append_curated_source_point(
             record,
             content.to_owned(),
-            self.resolve_gemini_api_key().await.ok(),
+            self.embedding_model().await.ok(),
         )
         .await
     }

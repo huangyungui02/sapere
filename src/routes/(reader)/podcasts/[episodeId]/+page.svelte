@@ -38,5 +38,5 @@
 </script>
 
 {#key episode.episode_id}
-  <PodcastEpisode {episode} models={workspace.geminiModels} loading={workspace.busy} {annotations} onExtractTranscript={extractTranscript} />
+  <PodcastEpisode {episode} models={workspace.chatModels} loading={workspace.busy} {annotations} onExtractTranscript={extractTranscript} />
 {/key}

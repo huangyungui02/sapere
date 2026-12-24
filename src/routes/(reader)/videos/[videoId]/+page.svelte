@@ -29,5 +29,5 @@
 </script>
 
 {#key video.video_id}
-  <YoutubeVideoDetail {video} models={workspace.geminiModels} busy={workspace.busy} {annotations} onPlay={play} onExtractTranscript={extractTranscript} />
+  <YoutubeVideoDetail {video} models={workspace.chatModels} busy={workspace.busy} {annotations} onPlay={play} onExtractTranscript={extractTranscript} />
 {/key}

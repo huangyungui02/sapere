@@ -7,7 +7,7 @@
   import { Button } from "#lib/components/ui/button/index.js";
   import EmptyState from "#lib/components/empty-state.svelte";
   import { Spinner } from "#lib/components/ui/spinner/index.js";
-  import type { ContentChatSource, GeminiModelInfo, TranscriptSegment } from "#lib/types.js";
+  import type { ContentChatSource, ChatModelInfo, TranscriptSegment } from "#lib/types.js";
   import type { ReaderAnnotations, PointFilter } from "./reader-annotations.js";
   import ContentChat from "./content-chat.svelte";
   import ReaderCards from "./reader-cards.svelte";
@@ -17,7 +17,7 @@
     expanded: boolean;
     source: ContentChatSource;
     sourceKey: string | undefined;
-    models: GeminiModelInfo[];
+    models: ChatModelInfo[];
     media?: {
       segments: TranscriptSegment[] | null;
       busy: boolean;

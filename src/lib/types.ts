@@ -56,7 +56,33 @@ export type SettingsView = {
   has_saved_gemini_api_key: boolean;
   masked_gemini_api_key: string | null;
   has_env_gemini_api_key: boolean;
+  has_saved_bailian_api_key: boolean;
+  masked_bailian_api_key: string | null;
+  has_env_bailian_api_key: boolean;
+  bailian_base_url: string;
+  text_models: ChatModelInfo[];
+  embedding_models: string[];
+  transcription_models: string[];
+  models: ModelPreferences;
+  point_count: number;
 };
+
+export type ModelPreferences = {
+  text_model: string;
+  text_thinking: ThinkingLevel;
+  chat_model: string;
+  chat_thinking: ThinkingLevel;
+  embedding_model: string;
+  transcription_model: string;
+};
+
+export type EmbeddingProgress = {
+  completed: number;
+  total: number;
+  committing: boolean;
+};
+
+export type ModelProvider = "gemini" | "bailian";
 
 export type PointStatus = "pending" | "curated" | "uncurated";
 export type DeleteTarget = { kind: "book" | "podcast" | "episode" | "youtube"; id: string; title: string };
@@ -142,7 +168,7 @@ export type PointSource =
 
 export type ThinkingLevel = "minimal" | "low" | "medium" | "high" | "xhigh";
 
-export type GeminiModelInfo = {
+export type ChatModelInfo = {
   id: string;
   display_name: string;
   thinking_levels: ThinkingLevel[];

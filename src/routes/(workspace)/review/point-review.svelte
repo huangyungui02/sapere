@@ -13,7 +13,7 @@
     type SimilarPointCard,
   } from "./similar-points-stack.svelte";
   import type {
-    GeminiModelInfo,
+    ChatModelInfo,
     PointChanges,
     PointChatDelta,
     PointItem,
@@ -40,7 +40,7 @@
     points: PointItem[];
     initialPoint?: PointItem | null;
     scope?: (point: PointItem) => boolean;
-    models: GeminiModelInfo[];
+    models: ChatModelInfo[];
     busy: boolean;
     onBack: () => void;
     onPointUpdated: (point: PointItem) => void;

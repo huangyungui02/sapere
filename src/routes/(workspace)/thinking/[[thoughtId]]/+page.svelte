@@ -13,7 +13,7 @@
 
   const id = $derived(page.params.thoughtId ?? null);
   const { workspace, thinking } = getWorkspaceContext();
-  const models = $derived(workspace.geminiModels);
+  const models = $derived(workspace.chatModels);
   $effect.pre(() => { const selected = id; untrack(() => thinking.select(selected)); });
   $effect(() => {
     if (id && thinking.loaded && !thinking.sessions.some((thought) => thought.thought_id === id)) {

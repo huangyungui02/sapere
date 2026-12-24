@@ -7,11 +7,11 @@
   import EmptyState from "#lib/components/empty-state.svelte";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Spinner } from "#lib/components/ui/spinner/index.js";
-  import type { ContentChatSource, GeminiModelInfo, PointChatDelta, PointMessage, ThinkingLevel } from "#lib/types.js";
+  import type { ContentChatSource, ChatModelInfo, PointChatDelta, PointMessage, ThinkingLevel } from "#lib/types.js";
 
   let { source, models, visible }: {
     source: ContentChatSource;
-    models: GeminiModelInfo[];
+    models: ChatModelInfo[];
     visible: boolean;
   } = $props();
 

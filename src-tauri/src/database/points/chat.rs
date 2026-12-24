@@ -4,14 +4,7 @@ use rig_core::message::Message;
 use serde::Serialize;
 use surrealdb::types::RecordId;
 
-use crate::{
-    database::Library,
-    podcast::format_transcript,
-    providers::gemini::{
-        DEFAULT_MODEL, GeminiClient, ThinkingLevel, is_supported_chat_model,
-        thinking_levels_for_model,
-    },
-};
+use crate::{database::Library, podcast::format_transcript};
 
 use super::store::{Point, PointMessage, PointSource, now_millis, validate_point_id};
 
@@ -39,8 +32,7 @@ impl Library {
         if user_text.chars().count() > MAX_MESSAGE_CHARS {
             return Err(format!("输入内容不能超过 {MAX_MESSAGE_CHARS} 字。"));
         }
-        let resolved_model = resolve_chat_model(model)?;
-        let resolved_thinking = resolve_thinking_level(resolved_model, thinking_level);
+        let client = self.chat_model(model, thinking_level).await?;
 
         let lock = self
             .chat_lock(RecordId::new("point", point_id.to_owned()))
@@ -57,18 +49,14 @@ impl Library {
             (point, source)
         };
 
-        let api_key = self.resolve_gemini_api_key().await?;
         let system_instruction = build_chat_system_instruction(&point.source_title, &source);
         let turns = build_chat_turns(&point.content, &point.messages, user_text);
 
         let user_timestamp = now_millis();
-        let client = GeminiClient::new(api_key);
         let assistant_text = client
             .stream_chat(
-                resolved_model,
                 &system_instruction,
                 turns,
-                resolved_thinking,
                 Duration::from_secs(120),
                 |piece| {
                     on_delta(PointChatDelta {
@@ -93,32 +81,6 @@ impl Library {
 
         self.save_point_messages(point_id, next_messages).await
     }
-}
-
-pub(in crate::database) fn resolve_chat_model(model: Option<&str>) -> Result<&str, String> {
-    let Some(raw) = model.map(str::trim).filter(|value| !value.is_empty()) else {
-        return Ok(DEFAULT_MODEL);
-    };
-    if is_supported_chat_model(raw) {
-        return Ok(raw);
-    }
-    Err("请选择 Gemini Helium 或 Gemini 4 系列对话模型。".into())
-}
-
-pub(in crate::database) fn resolve_thinking_level(
-    model: &str,
-    requested: Option<&str>,
-) -> Option<ThinkingLevel> {
-    let (supported, default_level) = thinking_levels_for_model(model);
-    if supported.is_empty() {
-        return None;
-    }
-    if let Some(level) = requested.and_then(ThinkingLevel::parse)
-        && supported.contains(&level)
-    {
-        return Some(level);
-    }
-    default_level.or_else(|| supported.first().copied())
 }
 
 fn build_chat_turns(content: &str, messages: &[PointMessage], user_text: &str) -> Vec<Message> {
@@ -259,22 +221,23 @@ mod tests {
 
     #[test]
     fn resolves_only_supported_chat_models() {
-        assert_eq!(resolve_chat_model(None).unwrap(), DEFAULT_MODEL);
-        assert_eq!(
-            resolve_chat_model(Some("gemini-helium")).unwrap(),
-            "gemini-helium"
-        );
-        assert_eq!(
-            resolve_chat_model(Some("gemini-4-neon")).unwrap(),
-            "gemini-4-neon"
-        );
+        use crate::providers::models::is_text_model;
+        for model in [
+            "gemini-helium",
+            "gemini-4-neon",
+            "qwen3.8-flash",
+            "qwen4-max",
+        ] {
+            assert!(is_text_model(model));
+        }
         for model in [
             "gemini-3.8-flash",
             "gemini-2.5-pro",
             "gemini-5-pro",
             "gemini-4-neon-image",
+            "text-embedding-v4",
         ] {
-            assert!(resolve_chat_model(Some(model)).is_err());
+            assert!(!is_text_model(model));
         }
     }
 }

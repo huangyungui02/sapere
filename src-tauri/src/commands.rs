@@ -7,14 +7,14 @@ use tauri::{
 
 use crate::{
     database::{
-        BookListItem, BookPreview, ClassificationResult, ContentChatSource, Library,
-        MergedPointDeletion, PodcastEpisode, PodcastMetadata, Point, PointChanges, PointChatDelta,
-        PointMessage, PointRetention, PointSource, SettingsView, SimilarPoint, Thought,
-        ThoughtChatEvent, Topic,
+        BookListItem, BookPreview, ClassificationResult, ContentChatSource, EmbeddingProgress,
+        Library, MergedPointDeletion, ModelPreferences, PodcastEpisode, PodcastMetadata, Point,
+        PointChanges, PointChatDelta, PointMessage, PointRetention, PointSource, SettingsView,
+        SimilarPoint, Thought, ThoughtChatEvent, Topic,
     },
     epub::{analysis, chapters},
     podcast::ExtractProgress,
-    providers::gemini::{GeminiClient, GeminiModelInfo},
+    providers::gemini::ChatModelInfo,
 };
 
 #[tauri::command]
@@ -23,11 +23,11 @@ pub(crate) async fn import_epub(
     library: State<'_, Library>,
 ) -> Result<BookPreview, String> {
     let (bytes, filename) = read_epub_request(request)?;
-    let api_key = library.resolve_gemini_api_key().await.ok();
+    let model = library.text_model().await.ok();
     library
         .import(bytes, filename, |directory| async move {
-            let api_key = api_key.ok_or_else(|| "offline".to_owned())?;
-            analysis::plan_import(api_key, directory).await
+            let model = model.ok_or_else(|| "offline".to_owned())?;
+            analysis::plan_import(model, directory).await
         })
         .await
 }
@@ -38,11 +38,39 @@ pub(crate) async fn get_settings(library: State<'_, Library>) -> Result<Settings
 }
 
 #[tauri::command]
-pub(crate) async fn save_gemini_api_key(
-    api_key: String,
+pub(crate) async fn save_provider(
+    provider: String,
+    api_key: Option<String>,
+    base_url: Option<String>,
     library: State<'_, Library>,
 ) -> Result<SettingsView, String> {
-    library.save_gemini_api_key(&api_key).await
+    library
+        .save_provider(&provider, api_key.as_deref(), base_url.as_deref())
+        .await
+}
+#[tauri::command]
+pub(crate) async fn verify_provider(
+    provider: String,
+    library: State<'_, Library>,
+) -> Result<(), String> {
+    library.verify_provider(&provider).await
+}
+#[tauri::command]
+pub(crate) async fn save_model_preferences(
+    models: ModelPreferences,
+    confirmed: bool,
+    progress: Channel<EmbeddingProgress>,
+    library: State<'_, Library>,
+) -> Result<SettingsView, String> {
+    library
+        .save_model_preferences(models, confirmed, |value| {
+            let _ = progress.send(value);
+        })
+        .await
+}
+#[tauri::command]
+pub(crate) fn cancel_embedding_rebuild(library: State<'_, Library>) {
+    library.cancel_embedding_rebuild();
 }
 
 #[tauri::command]
@@ -235,14 +263,10 @@ pub(crate) async fn get_point_source(
 }
 
 #[tauri::command]
-pub(crate) async fn list_gemini_models(
+pub(crate) async fn list_chat_models(
     library: State<'_, Library>,
-) -> Result<Vec<GeminiModelInfo>, String> {
-    let Ok(api_key) = library.resolve_gemini_api_key().await else {
-        return Ok(Vec::new());
-    };
-    let client = GeminiClient::new(api_key);
-    Ok(client.list_models().await.unwrap_or_default())
+) -> Result<Vec<ChatModelInfo>, String> {
+    library.list_chat_models().await
 }
 
 #[tauri::command]

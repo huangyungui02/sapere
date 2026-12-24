@@ -3,10 +3,7 @@ use serde::Serialize;
 use surrealdb::types::{RecordId, SurrealValue};
 use uuid::Uuid;
 
-use crate::database::{
-    Library, PointMessage, database_error,
-    points::{now_millis, resolve_chat_model, resolve_thinking_level},
-};
+use crate::database::{Library, PointMessage, database_error, points::now_millis};
 
 use super::{
     agent,
@@ -190,8 +187,9 @@ impl Library {
         if message.is_empty() {
             return Err("请输入想讨论的问题。".into());
         }
-        let model = resolve_chat_model(model)?;
-        let thinking = resolve_thinking_level(model, thinking_level);
+        let _vectors = self.vector_guard()?;
+        let client = self.chat_model(model, thinking_level).await?;
+        let embedding = self.embedding_model().await.ok();
         let record = thought_record(id)?;
         let lock = self.chat_lock(record.clone()).await;
         let _chat = lock.lock().await;
@@ -209,9 +207,8 @@ impl Library {
         let user_timestamp = now_millis();
         let (reply, new_messages) = agent::run(
             self.db.clone(),
-            self.resolve_gemini_api_key().await?,
-            model,
-            thinking,
+            client,
+            embedding,
             history.clone(),
             message,
             on_event,
@@ -383,9 +380,7 @@ mod tests {
         crate::application_runtime().unwrap().block_on(async {
             let root = tempfile::tempdir().unwrap();
             let library = Library::open(root.path(), false).await.unwrap();
-            let client = crate::providers::gemini::GeminiClient::new(
-                library.resolve_gemini_api_key().await.unwrap(),
-            );
+            let client = library.embedding_model().await.unwrap();
             let content = "主动回忆有助于检验理解和巩固记忆。";
             let embedding = client.embed_points(&[content.into()]).await.unwrap().remove(0);
             library.db.query("CREATE point:example SET is_merge = true, status = 'curated', content = $content, embedding = $embedding;")

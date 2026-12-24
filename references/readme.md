@@ -6,6 +6,6 @@
 | --- | --- |
 | [media-import.md](media-import.md) | 小宇宙播客与 YouTube 视频导入、资料库分组、播放、文字稿提取、摘要、知识卡片、资料 AI 对话及删除资料 |
 | [point-merging.md](point-merging.md) | 知识卡片创建与沉淀状态、认知回顾、相似卡片检索、合并草稿与保存、来源查看、卡片对话及删除恢复 |
-| [topic-classification.md](topic-classification.md) | 知识库主题分类、相似度与最小分组规模、主题命名、向量汇总、卡片状态和合并删除对主题的影响、分类一致性 |
+| [topic-classification.md](topic-classification.md) | 知识库主题分类、相似度与最小分组规模、主题命名、向量汇总、向量模型切换与重建、卡片状态和合并删除对主题的影响、分类一致性 |
 
 核心设计或流程的改动涉及多个功能时，应同步更新所有相关文档。新建、移动或删除参考文档时，同时更新本索引。

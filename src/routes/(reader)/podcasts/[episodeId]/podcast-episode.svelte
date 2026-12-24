@@ -3,7 +3,7 @@
   import ReaderLayout from "../../reader-layout.svelte";
   import { Headphones } from "@lucide/svelte";
   import EmptyState from "#lib/components/empty-state.svelte";
-  import type { GeminiModelInfo, PodcastItem } from "#lib/types.js";
+  import type { ChatModelInfo, PodcastItem } from "#lib/types.js";
   import type { ReaderAnnotations } from "../../reader-annotations.js";
 
   let {
@@ -14,7 +14,7 @@
     onExtractTranscript,
   }: {
     episode: PodcastItem;
-    models: GeminiModelInfo[];
+    models: ChatModelInfo[];
     loading: boolean;
     annotations: ReaderAnnotations;
     onExtractTranscript: () => void;

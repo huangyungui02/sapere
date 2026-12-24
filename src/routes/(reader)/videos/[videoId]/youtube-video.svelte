@@ -3,12 +3,12 @@
   import { Play } from "@lucide/svelte";
   import { Spinner } from "#lib/components/ui/spinner/index.js";
   import ReaderLayout from "../../reader-layout.svelte";
-  import type { GeminiModelInfo, YoutubeVideo } from "#lib/types.js";
+  import type { ChatModelInfo, YoutubeVideo } from "#lib/types.js";
   import type { ReaderAnnotations } from "../../reader-annotations.js";
 
   let { video, models, busy, annotations, onPlay, onExtractTranscript }: {
     video: YoutubeVideo;
-    models: GeminiModelInfo[];
+    models: ChatModelInfo[];
     busy: boolean;
     annotations: ReaderAnnotations;
     onPlay: (videoId: string) => Promise<string | null>;

@@ -151,6 +151,7 @@ impl Library {
         video_id: &str,
         point_retention: PointRetention,
     ) -> Result<(), String> {
+        let _vectors = self.vector_guard()?;
         let _import = self.youtube_import.lock().await;
         let _access = self.access.lock().await;
         let video = record(video_id)?;

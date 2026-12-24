@@ -5,7 +5,7 @@ use surrealdb::types::{Datetime, RecordId, SurrealValue};
 
 use crate::{
     podcast::{ExtractProgress, TranscriptSegment, transcribe, xiaoyuzhou},
-    providers::gemini::{GeminiClient, TranscriptionClient},
+    providers::{bailian, gemini::TranscriptionClient, models::is_gemini},
 };
 
 use super::{
@@ -244,35 +244,53 @@ impl Library {
         {
             return Ok(podcast);
         }
-        let api_key = self.resolve_gemini_api_key().await?;
-        let gemini = GeminiClient::new(api_key.clone());
-        let transcription = TranscriptionClient::new(api_key)?;
+        let settings = self.app_settings().await?;
+        let model = settings.preferences().transcription_model;
+        let api_key = settings.key(&model)?;
         let metadata = serde_json::json!({
             "title": podcast.metadata.title,
             "author": podcast.metadata.author.as_ref().or(podcast.show.author.as_ref()),
             "show": podcast.show.title,
             "description": podcast.metadata.description,
         });
-        let client = xiaoyuzhou::podcast_client()?;
-        let download_report = Arc::clone(&report);
-        let download = xiaoyuzhou::download_audio_to_temp(
-            &client,
-            &podcast.metadata.audio_url,
-            &podcast.metadata.audio_extension,
-            move |bytes, total| download_report(ExtractProgress::Downloading { bytes, total }),
-        );
-        let (temp_audio, vocabulary) =
-            futures::future::join(download, transcribe::extract_vocabulary(&gemini, &metadata))
-                .await;
-
-        let segments = transcribe::transcribe_audio_file(
-            temp_audio?,
-            &podcast.metadata.audio_extension,
-            &transcription,
-            &vocabulary,
-            report,
-        )
-        .await?;
+        let vocabulary = async {
+            match self.text_model().await {
+                Ok(client) => transcribe::extract_vocabulary(&client, &metadata).await,
+                Err(_) => Vec::new(),
+            }
+        };
+        let segments = if is_gemini(&model) {
+            let transcription = TranscriptionClient::new(api_key)?;
+            let client = xiaoyuzhou::podcast_client()?;
+            let download_report = Arc::clone(&report);
+            let download = xiaoyuzhou::download_audio_to_temp(
+                &client,
+                &podcast.metadata.audio_url,
+                &podcast.metadata.audio_extension,
+                move |bytes, total| download_report(ExtractProgress::Downloading { bytes, total }),
+            );
+            let (temp_audio, vocabulary) = futures::future::join(download, vocabulary).await;
+            transcribe::transcribe_audio_file(
+                temp_audio?,
+                &podcast.metadata.audio_extension,
+                &transcription,
+                &vocabulary,
+                report,
+            )
+            .await?
+        } else {
+            let vocabulary = vocabulary.await;
+            report(ExtractProgress::Transcribing);
+            let result = bailian::transcribe(
+                &api_key,
+                &settings.endpoint(),
+                &model,
+                &podcast.metadata.audio_url,
+                &vocabulary,
+            )
+            .await?;
+            transcribe::segment_transcript(result)?
+        };
 
         self.save_podcast_transcript(episode_id, &segments).await?;
         self.open_episode(episode_id).await
@@ -303,6 +321,7 @@ impl Library {
         episode_id: &str,
         point_retention: PointRetention,
     ) -> Result<(), String> {
+        let _vectors = self.vector_guard()?;
         if !xiaoyuzhou::is_episode_id(episode_id) {
             return Err("无效的小宇宙单集 ID。".into());
         }
@@ -353,6 +372,7 @@ impl Library {
         podcast_id: &str,
         point_retention: PointRetention,
     ) -> Result<(), String> {
+        let _vectors = self.vector_guard()?;
         if !xiaoyuzhou::is_episode_id(podcast_id) {
             return Err("无效的小宇宙节目 ID。".into());
         }
@@ -576,9 +596,9 @@ mod tests {
                 assert_eq!(after_deletion.len(), 4);
                 assert!(after_deletion.iter().all(|point| point.source_deleted));
                 assert!(
-                    after_deletion
-                        .iter()
-                        .any(|point| point.point_id == curated.point_id && point.status == "curated")
+                    after_deletion.iter().any(
+                        |point| point.point_id == curated.point_id && point.status == "curated"
+                    )
                 );
                 assert!(
                     retained

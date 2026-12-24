@@ -23,8 +23,8 @@
 
   let failedImage = $state<string | null>(null);
 
-  const hasGeminiKey = $derived(
-    Boolean(settings?.has_saved_gemini_api_key || settings?.has_env_gemini_api_key),
+  const hasModelKey = $derived(
+    Boolean(settings?.has_saved_gemini_api_key || settings?.has_env_gemini_api_key || settings?.has_saved_bailian_api_key || settings?.has_env_bailian_api_key),
   );
 </script>
 
@@ -124,7 +124,7 @@
         设置
       </span>
       <span class="text-xs font-normal text-muted-foreground">
-        {hasGeminiKey ? "Gemini 已配置" : "未配置"}
+        {hasModelKey ? "模型已配置" : "未配置"}
       </span>
     </Button>
   </div>

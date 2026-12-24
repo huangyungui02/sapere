@@ -180,6 +180,7 @@ impl Library {
         book_id: &str,
         point_retention: PointRetention,
     ) -> Result<(), String> {
+        let _vectors = self.vector_guard()?;
         validate_id(book_id)?;
         let _access = self.access.lock().await;
         let delete_points = point_retention.delete_statement();

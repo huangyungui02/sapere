@@ -6,13 +6,12 @@ use surrealdb::types::{RecordId, SurrealValue};
 
 use crate::{
     podcast::{TranscriptSegment, format_transcript, xiaoyuzhou},
-    providers::gemini::GeminiClient,
     youtube,
 };
 
 use super::{
     Library, PointChatDelta, PointMessage, database_error,
-    points::{MAX_MESSAGE_CHARS, now_millis, resolve_chat_model, resolve_thinking_level},
+    points::{MAX_MESSAGE_CHARS, now_millis},
 };
 
 #[derive(Deserialize)]
@@ -91,8 +90,7 @@ impl Library {
         if message.chars().count() > MAX_MESSAGE_CHARS {
             return Err(format!("输入内容不能超过 {MAX_MESSAGE_CHARS} 字。"));
         }
-        let model = resolve_chat_model(model)?;
-        let thinking = resolve_thinking_level(model, thinking_level);
+        let client = self.chat_model(model, thinking_level).await?;
         let record = self.content_chat_record(source).await?;
         let lock = self.chat_lock(record.clone()).await;
         let _chat = lock.lock().await;
@@ -116,20 +114,12 @@ impl Library {
         turns.push(Message::user(message));
 
         let user_timestamp = now_millis();
-        let client = GeminiClient::new(self.resolve_gemini_api_key().await?);
         let reply = client
-            .stream_chat(
-                model,
-                &instruction,
-                turns,
-                thinking,
-                Duration::from_secs(120),
-                |piece| {
-                    on_delta(PointChatDelta {
-                        delta: piece.to_owned(),
-                    })
-                },
-            )
+            .stream_chat(&instruction, turns, Duration::from_secs(120), |piece| {
+                on_delta(PointChatDelta {
+                    delta: piece.to_owned(),
+                })
+            })
             .await?;
 
         messages.push(PointMessage {

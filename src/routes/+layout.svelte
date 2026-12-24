@@ -22,7 +22,10 @@
 
   setWorkspaceContext({
     workspace, thinking,
-    openSettings: () => (settingsDialogOpen = true),
+    openSettings: () => {
+      settingsDialogOpen = true;
+      void workspace.refreshSettings().catch((error) => workspace.reportError(error));
+    },
     requestDelete: (target, callback) => {
       deleteTarget = target;
       onDeleted = callback;
@@ -106,12 +109,7 @@
   bind:open={settingsDialogOpen}
   {theme}
   onThemeChange={changeTheme}
-  settings={workspace.settings}
-  busy={workspace.busy}
-  saving={workspace.pending?.kind === "save-key"}
-  clearing={workspace.pending?.kind === "clear-key"}
-  onSave={(apiKey) => workspace.saveApiKey(apiKey)}
-  onClear={() => workspace.saveApiKey("")}
+  {workspace}
 />
 
 <DeleteConfirmDialog

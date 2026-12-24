@@ -4,12 +4,13 @@ import type {
   Book,
   DeleteTarget,
   ClassificationResult,
-  GeminiModelInfo,
+  ChatModelInfo,
   PodcastMetadata,
   PointChanges,
   PointItem,
   PointRetention,
   SettingsView,
+  ModelPreferences, ModelProvider, EmbeddingProgress,
   Topic,
   YoutubeVideo,
 } from "#lib/types.js";
@@ -33,7 +34,9 @@ export class LibraryWorkspace {
   private pointRefresh = 0;
   private pointRefreshPending = false;
   settings = $state.raw<SettingsView | null>(null);
-  geminiModels = $state.raw<GeminiModelInfo[]>([]);
+  savingModels = $state(false);
+  embeddingProgress = $state.raw<EmbeddingProgress | null>(null);
+  chatModels = $state.raw<ChatModelInfo[]>([]);
   pending = $state.raw<PendingOperation | null>(null);
   private youtubeAvatarLookups = new Set<string>();
 
@@ -56,7 +59,7 @@ export class LibraryWorkspace {
         this.refreshSettings(),
       ]);
     });
-    void this.refreshGeminiModels();
+    void this.refreshChatModels();
   }
 
   async refreshBooks() {
@@ -129,26 +132,61 @@ export class LibraryWorkspace {
     this.settings = await invoke<SettingsView>("get_settings");
   }
 
-  async refreshGeminiModels() {
+  async refreshChatModels() {
     if (!isTauri()) return;
     try {
-      this.geminiModels = await invoke<GeminiModelInfo[]>("list_gemini_models");
+      this.chatModels = await invoke<ChatModelInfo[]>("list_chat_models");
     } catch {
-      this.geminiModels = [];
+      this.chatModels = [];
     }
   }
 
-  async saveApiKey(apiKey: string) {
-    if (!isTauri()) {
-      this.reportError("请在 Sapere 桌面应用中修改设置。");
+  async saveProvider(provider: ModelProvider, apiKey: string | null, baseUrl: string | null) {
+    if (!isTauri()) return false;
+    const saved = await this.run({ kind: apiKey === "" ? "clear-key" : "save-key", message: "正在保存服务商设置" }, async () => {
+      this.settings = await invoke<SettingsView>("save_provider", { provider, apiKey, baseUrl });
+    });
+    if (saved) void this.refreshChatModels();
+    return saved;
+  }
+
+  async verifyProvider(provider: ModelProvider) {
+    try {
+      await invoke("verify_provider", { provider });
+      return true;
+    } catch (error) {
+      this.reportError(error);
       return false;
     }
-    const saved = await this.run({ kind: apiKey ? "save-key" : "clear-key", message: apiKey ? "正在保存设置" : "正在清除已保存的 API Key" }, async () => {
-      this.settings = await invoke<SettingsView>("save_gemini_api_key", { apiKey });
-    });
+  }
 
-    if (saved) void this.refreshGeminiModels();
-    return saved;
+  async saveModels(models: ModelPreferences, confirmed: boolean) {
+    if (this.savingModels || this.busy || !isTauri()) return false;
+    this.savingModels = true;
+    const progress = new Channel<EmbeddingProgress>();
+    progress.onmessage = (value) => { this.embeddingProgress = value; };
+    try {
+      this.settings = await invoke<SettingsView>("save_model_preferences", { models, confirmed, progress });
+      void this.refreshChatModels();
+      void this.refreshPoints().catch((error) => this.reportError(error));
+      toast.success("已保存模型配置");
+      return true;
+    } catch (error) {
+      if (String(error).includes("已取消向量重建")) toast.info("已取消向量重建");
+      else this.reportError(error);
+      return false;
+    } finally {
+      this.savingModels = false;
+      this.embeddingProgress = null;
+    }
+  }
+
+  async cancelEmbeddingRebuild() {
+    try {
+      await invoke("cancel_embedding_rebuild");
+    } catch (error) {
+      this.reportError(error);
+    }
   }
 
   handlePointUpdated(updated: PointItem) {

@@ -1,11 +1,10 @@
 <script lang="ts">
-  import { onMount } from "svelte";
   import { ArrowUp, Brain } from "@lucide/svelte";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as InputGroup from "#lib/components/ui/input-group/index.js";
   import * as Select from "#lib/components/ui/select/index.js";
   import { Spinner } from "#lib/components/ui/spinner/index.js";
-  import type { GeminiModelInfo, ThinkingLevel } from "#lib/types.js";
+  import type { ChatModelInfo, ThinkingLevel } from "#lib/types.js";
 
   const QUICK_PROMPTS = [
     "帮我理解",
@@ -22,8 +21,6 @@
     xhigh: "极高",
   };
 
-  const MODEL_STORAGE_KEY = "sapere.pointChat.model";
-  const THINKING_STORAGE_KEY = "sapere.pointChat.thinking";
 
   let {
     models,
@@ -34,7 +31,7 @@
     busy,
     onSend,
   }: {
-    models: GeminiModelInfo[];
+    models: ChatModelInfo[];
     draft?: string;
     placeholder?: string;
     showQuickPrompts: boolean;
@@ -43,7 +40,7 @@
     onSend: (text: string, model: string | null, thinking: ThinkingLevel | null) => void;
   } = $props();
 
-  let selectedModelId = $state("gemini-helium");
+  let selectedModelId = $state("");
   let selectedThinking = $state<ThinkingLevel | "">("");
 
   const currentModel = $derived(
@@ -60,19 +57,6 @@
     return currentModel?.default_thinking ?? availableThinkingLevels[0] ?? null;
   });
 
-  onMount(() => {
-    try {
-      const savedModel = localStorage.getItem(MODEL_STORAGE_KEY);
-      if (savedModel) selectedModelId = savedModel;
-      const savedThinking = localStorage.getItem(THINKING_STORAGE_KEY) as ThinkingLevel | null;
-      if (savedThinking && savedThinking in THINKING_LABELS) {
-        selectedThinking = savedThinking;
-      }
-    } catch {
-      // Ignore storage access errors.
-    }
-  });
-
   function handleModelChange(nextId: string) {
     selectedModelId = nextId;
     const matched = models.find((item) => item.id === nextId);
@@ -83,24 +67,15 @@
         selectedThinking = matched.default_thinking ?? matched.thinking_levels[0];
       }
     }
-    try {
-      localStorage.setItem(MODEL_STORAGE_KEY, selectedModelId);
-      if (selectedThinking) {
-        localStorage.setItem(THINKING_STORAGE_KEY, selectedThinking);
-      }
-    } catch {
-      // Ignore storage errors.
-    }
+  }
+
+  function thinkingLabel(level: ThinkingLevel) {
+    return level === "minimal" && currentModel?.id.startsWith("qwen") ? "关闭" : THINKING_LABELS[level];
   }
 
   function handleThinkingChange(nextLevel: string) {
     if (!(nextLevel in THINKING_LABELS)) return;
     selectedThinking = nextLevel as ThinkingLevel;
-    try {
-      localStorage.setItem(THINKING_STORAGE_KEY, selectedThinking);
-    } catch {
-      // Ignore storage errors.
-    }
   }
 
   function submit(text: string) {
@@ -147,7 +122,7 @@
           bind:value={draft}
           placeholder={hasModel
             ? placeholder
-            : "暂无可用模型，请检查网络或设置中的 Gemini API Key"}
+            : "暂无可用模型，请检查网络或设置中的模型服务商配置"}
           aria-label="输入问题"
           rows={1}
           disabled={inputDisabled}
@@ -196,14 +171,14 @@
                 >
                   <span class="inline-flex items-center gap-1.5">
                     <Brain aria-hidden="true" />
-                    <span>思考 · {THINKING_LABELS[activeThinking]}</span>
+                    <span>思考 · {thinkingLabel(activeThinking)}</span>
                   </span>
                 </Select.Trigger>
                 <Select.Content align="start" side="top">
                   <Select.Group>
                     {#each availableThinkingLevels as level (level)}
-                      <Select.Item value={level} label={`思考 · ${THINKING_LABELS[level]}`}>
-                        {THINKING_LABELS[level]}
+                      <Select.Item value={level} label={`思考 · ${thinkingLabel(level)}`}>
+                        {thinkingLabel(level)}
                       </Select.Item>
                     {/each}
                   </Select.Group>

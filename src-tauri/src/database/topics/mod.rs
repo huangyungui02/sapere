@@ -1,3 +1,5 @@
+mod rebuild;
+
 mod classification;
 mod store;
 mod vectors;

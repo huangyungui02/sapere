@@ -14,7 +14,7 @@ use crate::{
         write_transaction,
     },
     podcast::TranscriptSegment,
-    providers::gemini::GeminiClient,
+    providers::models::EmbeddingModel,
 };
 
 use super::merges::MergedSourcePoint;
@@ -189,11 +189,14 @@ pub(in crate::database) fn now_millis() -> i64 {
         .unwrap_or(0)
 }
 
-async fn point_embeddings(api_key: Option<String>, points: &[String]) -> Vec<Vec<f64>> {
-    let Some(api_key) = api_key.filter(|_| !points.is_empty()) else {
+async fn point_embeddings(
+    embedding_model: Option<EmbeddingModel>,
+    points: &[String],
+) -> Vec<Vec<f64>> {
+    let Some(model) = embedding_model.filter(|_| !points.is_empty()) else {
         return Vec::new();
     };
-    let result = GeminiClient::new(api_key).embed_points(points).await;
+    let result = model.embed_points(points).await;
     match result {
         Ok(embeddings) => embeddings,
         Err(error) => {
@@ -208,9 +211,9 @@ impl Library {
         &self,
         source: RecordId,
         points: &[String],
-        api_key: Option<String>,
+        embedding_model: Option<EmbeddingModel>,
     ) -> Result<(), String> {
-        let embeddings = point_embeddings(api_key, points).await;
+        let embeddings = point_embeddings(embedding_model, points).await;
         let _access = self.access.lock().await;
         let created_at = now_millis();
         write_transaction(|| {
@@ -241,9 +244,9 @@ impl Library {
         &self,
         source: RecordId,
         content: String,
-        api_key: Option<String>,
+        embedding_model: Option<EmbeddingModel>,
     ) -> Result<(), String> {
-        let embedding = point_embeddings(api_key, std::slice::from_ref(&content))
+        let embedding = point_embeddings(embedding_model, std::slice::from_ref(&content))
             .await
             .into_iter()
             .next();
@@ -315,6 +318,7 @@ impl Library {
         &self,
         point_id: &str,
     ) -> Result<Option<Vec<SimilarPoint>>, String> {
+        let _vectors = self.vector_guard()?;
         validate_point_id(point_id)?;
         let record = RecordId::new("point", point_id.to_owned());
         let _access = self.access.lock().await;
@@ -349,6 +353,7 @@ impl Library {
     }
 
     pub async fn update_point_status(&self, point_id: &str, status: &str) -> Result<Point, String> {
+        let _vectors = self.vector_guard()?;
         validate_point_id(point_id)?;
         let status = validate_status(status)?;
         let reviewed_at = if status == "pending" {
@@ -389,6 +394,7 @@ impl Library {
     }
 
     pub async fn delete_point(&self, point_id: &str) -> Result<(), String> {
+        let _vectors = self.vector_guard()?;
         validate_point_id(point_id)?;
         let lock = self
             .chat_lock(RecordId::new("point", point_id.to_owned()))

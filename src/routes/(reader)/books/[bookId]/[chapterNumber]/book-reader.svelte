@@ -1,7 +1,7 @@
 <script lang="ts">
   import ReaderLayout from "../../../reader-layout.svelte";
   import Markdown from "#lib/components/markdown.svelte";
-  import type { BookPreview, GeminiModelInfo } from "#lib/types.js";
+  import type { BookPreview, ChatModelInfo } from "#lib/types.js";
   import type { ReaderAnnotations } from "../../../reader-annotations.js";
 
   let {
@@ -11,7 +11,7 @@
     annotations,
   }: {
     book: BookPreview;
-    models: GeminiModelInfo[];
+    models: ChatModelInfo[];
     selected: number;
     annotations: ReaderAnnotations;
   } = $props();
